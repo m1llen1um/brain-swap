@@ -3,25 +3,21 @@ source: tests/tui_help.rs
 expression: "rows(&buf).join(\"\\n\")"
 ---
  help
- up            k, up
- down          j, down
- left          h, left
- right         l, right
- move_left     H
- move_right    L
- open          o, enter
- resume        r
- new           n
- edit          e
- switch_board  b
- delete        d
- trash         t
- scroll_down   ctrl+d
- scroll_up     ctrl+u
- help          ?
- quit          q, esc
- confirm       enter
- cancel        esc
+ k, up     select card above          up
+ j, down   select card below          down
+ h, left   focus column left          left
+ l, right  focus column right         right
+ H         move card left             move_left
+ L         move card right            move_right
+ o, enter  open card detail           open
+ r         jump to or resume session  resume
+ n         new card                   new
+ e         edit card in editor        edit
+ b         switch board               switch_board
+ d         delete card                delete
+ t         open trash                 trash
+ ?         this help                  help
+ q, esc    quit                       quit
 
  warnings:
  config: unknown key 'colour'

@@ -7,7 +7,7 @@ use brain_swap::core::error::Error;
 use brain_swap::core::model::CardId;
 use brain_swap::tui::app::{App, Mode};
 use brain_swap::tui::{Prepared, TuiStart, gate, prepare, run};
-use common::tui::{TuiFixture, press, render, rows, write_card};
+use common::tui::{TuiFixture, edit_config, press, render, rows, write_card};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
@@ -25,14 +25,6 @@ fn prep(fx: &mut TuiFixture, loaded: Loaded, board: Option<&str>) -> Prepared {
         board: board.map(String::from),
     };
     prepare(&mut fx.env, start).unwrap()
-}
-
-/// Replaces `from` with `to` in the fixture's config file.
-fn edit_config(fx: &TuiFixture, from: &str, to: &str) {
-    let path = fx.env.config_file();
-    let text = fs::read_to_string(&path).unwrap();
-    assert!(text.contains(from), "{from}");
-    fs::write(&path, text.replacen(from, to, 1)).unwrap();
 }
 
 /// A config file whose line 4 lacks its `=`.

@@ -198,7 +198,8 @@ impl Action {
 }
 
 impl KeyContext {
-    fn actions(self) -> &'static [Action] {
+    /// The actions a key can resolve to in this context.
+    pub fn actions(self) -> &'static [Action] {
         match self {
             KeyContext::Board => &[
                 Up,

@@ -1,18 +1,93 @@
-//! Help: every action with its current keys, then all warnings.
+//! Help: the keys of the view it was opened from, then all warnings; and the view's hint row.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::widgets::Paragraph;
 
-use super::app::App;
-use crate::core::keys::Action;
+use super::app::{App, Mode, context};
+use crate::core::keys::{Action, KeyContext, KeyMap};
+
+/// The hint-row word and the help description of `action` in the view of `ctx`.
+pub fn label(ctx: KeyContext, action: Action) -> Option<(&'static str, &'static str)> {
+    use Action::*;
+    use KeyContext as K;
+    Some(match (ctx, action) {
+        (K::Board | K::Trash, Up) => ("up", "select card above"),
+        (K::Board | K::Trash, Down) => ("down", "select card below"),
+        (K::Board, Left) => ("left", "focus column left"),
+        (K::Board, Right) => ("right", "focus column right"),
+        (K::Board, MoveLeft) => ("move left", "move card left"),
+        (K::Board, MoveRight) => ("move right", "move card right"),
+        (K::Board, Open) => ("open", "open card detail"),
+        (K::Board | K::Detail, Resume) => ("resume", "jump to or resume session"),
+        (K::Board, New) => ("new", "new card"),
+        (K::Board | K::Detail, Edit) => ("edit", "edit card in editor"),
+        (K::Board, SwitchBoard) => ("board", "switch board"),
+        (K::Board | K::Detail, Delete) => ("delete", "delete card"),
+        (K::Board, Trash) => ("trash", "open trash"),
+        (K::Board, Quit) => ("quit", "quit"),
+        (K::Detail, Up) => ("newer", "newer note"),
+        (K::Detail, Down) => ("older", "older note"),
+        (K::Detail, ScrollDown) => ("down", "scroll down"),
+        (K::Detail, ScrollUp) => ("up", "scroll up"),
+        (K::Detail | K::Trash, Quit) => ("back", "back to board"),
+        (K::Trash, Confirm) => ("restore", "restore card"),
+        (_, Help) => ("help", "this help"),
+        _ => return None,
+    })
+}
+
+/// The view's own actions in keymap order, then help, then quit.
+fn actions(ctx: KeyContext) -> impl Iterator<Item = Action> {
+    Action::all()
+        .filter(move |a| ctx.actions().contains(a) && !matches!(a, Action::Help | Action::Quit))
+        .chain([Action::Help, Action::Quit])
+}
+
+/// The view's hint row: each action's first key and word in help order, cut to fit `width`,
+/// with help's at the far right; an action without a key is left out.
+pub fn hint_line(ctx: KeyContext, keys: &KeyMap, width: u16) -> String {
+    let hint = |a| Some(format!(" {} {} ", keys.keys(a).first()?, label(ctx, a)?.0));
+    let help = hint(Action::Help).unwrap_or_default();
+    let help = help.trim();
+    let (width, help_width) = (usize::from(width), help.chars().count());
+    // A hint's trailing space is the first of two columns before help, which keeps a right margin.
+    let room = width.saturating_sub(help_width + 2);
+    let mut line = String::new();
+    for h in actions(ctx).filter(|&a| a != Action::Help).filter_map(hint) {
+        if line.chars().count() + h.chars().count() > room {
+            break;
+        }
+        line += &h;
+    }
+    let pad = width.saturating_sub(help_width + 1);
+    format!("{line:<pad$}{help}")
+}
 
 /// Rows beyond `area` are cut.
 pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
+    let Mode::Help { back } = &app.mode else {
+        return;
+    };
+    let Some(ctx) = context(back) else {
+        return;
+    };
+    let keyed: Vec<(String, &str, &str)> = actions(ctx)
+        .map(|a| {
+            let keys: Vec<String> = app.keys.keys(a).iter().map(|k| k.to_string()).collect();
+            let keys = if keys.is_empty() {
+                "unbound".to_string()
+            } else {
+                keys.join(", ")
+            };
+            (keys, label(ctx, a).map_or("", |l| l.1), a.config_name())
+        })
+        .collect();
+    let key_width = keyed.iter().map(|r| r.0.chars().count()).max().unwrap_or(0);
+    let text_width = keyed.iter().map(|r| r.1.chars().count()).max().unwrap_or(0);
     let mut rows = vec![" help".to_string()];
-    for a in Action::all() {
-        let keys: Vec<String> = app.keys.keys(a).iter().map(|k| k.to_string()).collect();
-        rows.push(format!(" {:<14}{}", a.config_name(), keys.join(", ")));
+    for (keys, text, name) in &keyed {
+        rows.push(format!(" {keys:<key_width$}  {text:<text_width$}  {name}"));
     }
     let warnings: Vec<&String> = app.warnings.iter().chain(&app.board.warnings).collect();
     if !warnings.is_empty() {

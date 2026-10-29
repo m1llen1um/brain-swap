@@ -83,6 +83,16 @@ impl TuiFixture {
         )
     }
 
+    /// The app `tui::prepare` starts from the config file, on the default board.
+    pub fn prepared_app(&self) -> App {
+        let mut env = self.env.clone();
+        let start = TuiStart {
+            config: brain_swap::core::config::load(&env),
+            board: None,
+        };
+        prepare(&mut env, start).unwrap().app
+    }
+
     /// A runtime over `tui::prepare` of the default board on a `TestBackend`, with fakes and a
     /// launcher that fails the test when called.
     pub fn runtime(
@@ -116,6 +126,14 @@ impl TuiFixture {
         let launcher = Box::new(ProcessLauncher);
         fake_runtime_with(&env, prepared, 80, 24, launcher, guard, no_runner()).0
     }
+}
+
+/// Replaces `from` with `to` in the fixture's config file.
+pub fn edit_config(fx: &TuiFixture, from: &str, to: &str) {
+    let path = fx.env.config_file();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains(from), "{from}");
+    fs::write(&path, text.replacen(from, to, 1)).unwrap();
 }
 
 /// Writes `<dir>/scripted_editor.sh`: each step a shell line (`@BS@` the brain-swap binary),

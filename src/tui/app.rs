@@ -44,6 +44,8 @@ pub struct App {
     pub boards: Vec<(String, PathBuf)>,
     /// The board's trashed cards, newest trashed first, as last loaded for the Trash view.
     pub trash: Vec<Card>,
+    /// Each view shows its key hint row.
+    pub hint_line: bool,
 }
 
 /// `column` indexes `Board::column_list()`.
@@ -177,6 +179,7 @@ impl App {
                 .collect(),
             boards: Vec::new(),
             trash: Vec::new(),
+            hint_line: true,
         }
     }
 
@@ -699,7 +702,8 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             app.mode = (**back).clone();
             effects
         }
-        (Mode::Board | Mode::Detail { .. } | Mode::Trash { .. }, Some(Action::Help)) => {
+        // Only a view's keys include help.
+        (_, Some(Action::Help)) => {
             app.mode = Mode::Help {
                 back: Box::new(app.mode.clone()),
             };

@@ -172,8 +172,10 @@ Run `brain-swap` with no arguments. Default keys:
 | `t` | open the trash | |
 | `b` | switch board | |
 | `ctrl+d` `ctrl+u` | | scroll |
-| `?` | help: every key | help |
+| `?` | the keys of the board | the keys of card detail |
 | `q` `esc` | quit | back to the board |
+
+`?` works in the board, card detail and the trash. It lists the keys of the view you are in: each key, what it does and its config name for rebinding, then any warnings. A row at the bottom of each view shows its keys with a word each, as many as fit the width, and `? help` at the right; `hint_line = false` hides it (see [Configuration](#configuration)).
 
 ### Resuming a session
 
@@ -197,8 +199,10 @@ Pick a row with `j` `k` and press `enter`, or press `esc` to create nothing. The
 
 ## Configuration
 
-The config is `~/.config/brain-swap/config.toml` (or under `$XDG_CONFIG_HOME`). It is written with all defaults on first run. There you change the boards, the default board, the editor, session resume and every key. Custom templates go in `~/.config/brain-swap/templates/`. Boards are plain markdown folders, by default `~/.local/share/brain-swap/<board>`.
+The config is `~/.config/brain-swap/config.toml` (or under `$XDG_CONFIG_HOME`). It is written with all defaults on first run. There you change the boards, the default board, the editor, session resume, the hint row and every key. Custom templates go in `~/.config/brain-swap/templates/`. Boards are plain markdown folders, by default `~/.local/share/brain-swap/<board>`.
 
-`claude_resume = true` lets `r` resume an ended session (see [Resuming a session](#resuming-a-session)). Set it at the top of the file, before `[boards]`: under the `[boards]` or `[keys]` header it is read as a board or a key, and the config does not load.
+`claude_resume = true` lets `r` resume an ended session (see [Resuming a session](#resuming-a-session)). `hint_line = false` hides the key hint row at the bottom of each view. Set both at the top of the file, before `[boards]`: under the `[boards]` or `[keys]` header they are read as a board or a key, and the config does not load.
+
+Under `[keys]`, each action takes a key or a list of keys by its config name, which `?` shows next to the key, for example `move_left = "ctrl+h"`. `new = []` leaves an action without a key; `?` shows it as `unbound`.
 
 If brain-swap warns `key config: jump: unknown action`, replace `jump = "enter"` with `resume = "r"` under `[keys]`, and change `open = "o"` to `open = ["o", "enter"]` so that `enter` opens the card.

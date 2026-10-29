@@ -1,13 +1,14 @@
-//! The frame: the mode's screen above, the status line on the last row.
+//! The frame: the mode's screen above, a view's key hint row, the status line on the last row.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::widgets::Paragraph;
 
-use super::app::{App, Mode};
+use super::app::{App, Mode, context};
 use super::{view_board, view_detail, view_help, view_message, view_pick, view_trash};
+use crate::core::keys::Action;
 
-/// Draws the mode's screen above the status line.
+/// Draws the mode's screen above the status line, and above that a view's hint row.
 pub fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
     let Some(row) = area.height.checked_sub(1) else {
@@ -20,10 +21,25 @@ pub fn draw(frame: &mut Frame, app: &App) {
     };
     let status = app.status.as_deref().map(|s| format!(" {s}"));
     frame.render_widget(Paragraph::new(status.unwrap_or_default()), line);
-    let screen = Rect {
+    let mut screen = Rect {
         height: row,
         ..area
     };
+    // A view is a mode whose keys include help; menus and prompts have no hint row.
+    let view = context(&app.mode).filter(|c| c.actions().contains(&Action::Help));
+    if app.hint_line
+        && let Some(ctx) = view
+        && let Some(hint) = row.checked_sub(1)
+    {
+        screen.height = hint;
+        let line = Rect {
+            y: area.y + hint,
+            height: 1,
+            ..area
+        };
+        let text = view_help::hint_line(ctx, &app.keys, area.width);
+        frame.render_widget(Paragraph::new(text), line);
+    }
     match &app.mode {
         Mode::Board => view_board::draw(frame, screen, app),
         Mode::Detail { .. } => view_detail::draw(frame, screen, app),

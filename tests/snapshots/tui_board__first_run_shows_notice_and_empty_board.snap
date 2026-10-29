@@ -2,9 +2,8 @@
 source: tests/tui_board.rs
 expression: "rows.join(\"\\n\").replace(&root, \"<tmp>\")"
 ---
- work  ~/.local/share/brain-swap/work                                    ? help
+ work  ~/.local/share/brain-swap/work
  > Todo (0)                Doing (0)                 Done (0)
-
 
 
 
@@ -25,4 +24,5 @@ expression: "rows.join(\"\\n\").replace(&root, \"<tmp>\")"
 
 
 
+ k up  j down  h left  l right  H move left  L move right  o open        ? help
  created config <tmp>/home/.config/brain-swap/config.toml

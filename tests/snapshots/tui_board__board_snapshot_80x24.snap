@@ -2,7 +2,7 @@
 source: tests/tui_board.rs
 expression: "rows(&buf).join(\"\\n\")"
 ---
- work  ~/.local/share/brain-swap/work                                    ? help
+ work  ~/.local/share/brain-swap/work
  > Todo (2)                Doing (1)                 Done (1)
  W-20 spike on caching     W-12 migrate invoices to  W-9 bump rust-version to
    no note                   39 min  open the MR, a    1 d  nothing left
@@ -19,6 +19,9 @@ expression: "rows(&buf).join(\"\\n\")"
 
 
 
-
  ------------------------------------------------------------------------------
  W-20 no note yet
+
+
+
+ k up  j down  h left  l right  H move left  L move right  o open        ? help

@@ -74,14 +74,9 @@ fn empty_next_and_doing_show_only_age() {
 }
 
 #[test]
-fn ts7_2_header_shows_board_path_and_help_key() {
+fn ts7_2_header_shows_board_name_and_path_only() {
     let rows = rows(&render(&app("work_example"), 80, 24));
-    assert!(
-        rows[0].starts_with(" work  ~/.local/share/brain-swap/work"),
-        "{}",
-        rows[0]
-    );
-    assert!(rows[0].ends_with("? help"), "{}", rows[0]);
+    assert_eq!(rows[0], " work  ~/.local/share/brain-swap/work");
 }
 
 #[test]

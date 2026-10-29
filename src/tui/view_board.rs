@@ -3,12 +3,11 @@
 use std::ops::Range;
 
 use ratatui::Frame;
-use ratatui::layout::{Alignment, Rect};
+use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Paragraph;
 
 use super::app::App;
-use crate::core::keys::Action;
 use crate::core::model::Card;
 use crate::core::time::{Age, Stamp, age};
 
@@ -89,11 +88,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         Ok(rel) => format!("~/{}", rel.display()),
         Err(_) => board.path.display().to_string(),
     };
-    let help = app.keys.keys(Action::Help).first();
-    let help = help.map(|k| format!("{k} help")).unwrap_or_default();
     let header = row(area.x, area.y, area.width.saturating_sub(1));
     frame.render_widget(Paragraph::new(format!(" {}  {path}", board.name)), header);
-    frame.render_widget(Paragraph::new(help).alignment(Alignment::Right), header);
 
     let columns = board.column_list();
     let shown = visible_columns(columns.len(), app.sel.column, area.width);

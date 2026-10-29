@@ -24,4 +24,4 @@ expression: "rows(&buf).join(\"\\n\")"
  line 12
  line 13
  line 14
- j older  k newer  ctrl+d down  ctrl+u up  r resume  e edit  ? help  q back
+ k newer  j older  r resume  e edit  d delete  ctrl+d down  ctrl+u up    ? help

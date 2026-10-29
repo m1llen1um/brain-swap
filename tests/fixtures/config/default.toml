@@ -1,6 +1,7 @@
 default_board = "work"   # must be in [boards]
 editor = ""              # empty: $VISUAL, $EDITOR, vi; arguments allowed ("code --wait")
 claude_resume = false    # true: r resumes an ended Claude Code session in herdr
+hint_line = true         # false: hides the key hint row at the bottom of each view
 
 [boards]                 # name = folder; names match [a-z][a-z0-9_-]*
 work = "~/.local/share/brain-swap/work"

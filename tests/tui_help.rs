@@ -1,10 +1,11 @@
-//! The Help and Message screens.
+//! The cheatsheet of each view, the key hint row and the Message screen.
 
 mod common;
 
-use brain_swap::core::keys::KeyMap;
-use brain_swap::tui::app::{App, Mode};
-use common::tui::{TuiFixture, assert_no_colour, press, render, rows};
+use brain_swap::core::model::CardId;
+use brain_swap::tui::app::{App, Mode, context};
+use brain_swap::tui::view_help::label;
+use common::tui::{TuiFixture, assert_no_colour, edit_config, press, render, rows};
 
 fn work_example() -> App {
     TuiFixture::new(Some("work_example")).app()
@@ -48,60 +49,232 @@ fn ts7_1_any_key_in_help_returns() {
     }
 }
 
+/// The views with a cheatsheet, each on the `work_example` board.
+fn views() -> Vec<Mode> {
+    vec![
+        Mode::Board,
+        Mode::Detail {
+            card: CardId::parse("W-12").unwrap(),
+            note: 1,
+            scroll: 0,
+        },
+        Mode::Trash { sel: 0 },
+    ]
+}
+
+/// The rows of the cheatsheet `?` opens over `mode`, at 80x24.
+fn cheatsheet(mut app: App, mode: Mode) -> Vec<String> {
+    app.mode = mode;
+    press(&mut app, &["?"]);
+    assert!(matches!(app.mode, Mode::Help { .. }), "{:?}", app.mode);
+    rows(&render(&app, 80, 24))
+}
+
 #[test]
-fn help_lists_every_action_with_default_keys() {
-    let rows = rows(&render(&help(), 80, 24));
+fn board_cheatsheet_lists_board_actions_then_help_and_quit() {
+    let rows = cheatsheet(work_example(), Mode::Board);
     assert_eq!(rows[0], " help");
     assert_eq!(
-        rows[1..20],
+        rows[1..17],
         [
-            " up            k, up",
-            " down          j, down",
-            " left          h, left",
-            " right         l, right",
-            " move_left     H",
-            " move_right    L",
-            " open          o, enter",
-            " resume        r",
-            " new           n",
-            " edit          e",
-            " switch_board  b",
-            " delete        d",
-            " trash         t",
-            " scroll_down   ctrl+d",
-            " scroll_up     ctrl+u",
-            " help          ?",
-            " quit          q, esc",
-            " confirm       enter",
-            " cancel        esc",
+            " k, up     select card above          up",
+            " j, down   select card below          down",
+            " h, left   focus column left          left",
+            " l, right  focus column right         right",
+            " H         move card left             move_left",
+            " L         move card right            move_right",
+            " o, enter  open card detail           open",
+            " r         jump to or resume session  resume",
+            " n         new card                   new",
+            " e         edit card in editor        edit",
+            " b         switch board               switch_board",
+            " d         delete card                delete",
+            " t         open trash                 trash",
+            " ?         this help                  help",
+            " q, esc    quit                       quit",
+            "",
         ]
     );
 }
 
 #[test]
-fn help_shows_current_keys_after_rebinding() {
-    let mut app = help();
-    app.keys = KeyMap::build(&[("open".into(), vec!["x".into()])]).0;
-    let rows = rows(&render(&app, 80, 24));
-    let open = rows.iter().find(|r| r.starts_with(" open ")).unwrap();
-    assert_eq!(open, " open          x");
+fn detail_cheatsheet_lists_detail_actions_not_board_ones() {
+    let rows = cheatsheet(work_example(), views()[1].clone());
+    assert_eq!(
+        rows[1..11],
+        [
+            " k, up    newer note                 up",
+            " j, down  older note                 down",
+            " r        jump to or resume session  resume",
+            " e        edit card in editor        edit",
+            " d        delete card                delete",
+            " ctrl+d   scroll down                scroll_down",
+            " ctrl+u   scroll up                  scroll_up",
+            " ?        this help                  help",
+            " q, esc   back to board              quit",
+            "",
+        ]
+    );
 }
 
 #[test]
-fn help_lists_all_warnings() {
-    let mut app = help();
+fn trash_cheatsheet_lists_trash_actions() {
+    let rows = cheatsheet(work_example(), Mode::Trash { sel: 0 });
+    assert_eq!(
+        rows[1..7],
+        [
+            " k, up    select card above  up",
+            " j, down  select card below  down",
+            " enter    restore card       confirm",
+            " ?        this help          help",
+            " q, esc   back to board      quit",
+            "",
+        ]
+    );
+}
+
+#[test]
+fn board_cheatsheet_shows_a_key_rebound_in_the_config() {
+    let fx = TuiFixture::new(Some("work_example"));
+    edit_config(&fx, "move_left = \"H\"", "move_left = \"ctrl+h\"");
+    let rows = cheatsheet(fx.prepared_app(), Mode::Board);
+    let row = rows.iter().find(|r| r.ends_with(" move_left")).unwrap();
+    assert_eq!(row, " ctrl+h    move card left             move_left");
+}
+
+#[test]
+fn board_cheatsheet_shows_unbound_for_an_action_without_keys() {
+    let fx = TuiFixture::new(Some("work_example"));
+    edit_config(&fx, "new = \"n\"", "new = []");
+    let app = fx.prepared_app();
+    assert!(app.warnings.is_empty(), "{:?}", app.warnings);
+    let rows = cheatsheet(app, Mode::Board);
+    let row = rows.iter().find(|r| r.ends_with(" new")).unwrap();
+    assert_eq!(row, " unbound   new card                   new");
+}
+
+#[test]
+fn every_cheatsheet_shows_the_warnings_after_the_key_rows() {
+    let mut app = work_example();
     app.warnings = vec!["config: unknown key 'colour'".into()];
     app.board.warnings = vec!["W-13: unknown column 'Doign'".into()];
-    let rows = rows(&render(&app, 120, 40));
-    let at = rows.iter().position(|r| r == " warnings:").unwrap();
+    for mode in views() {
+        let rows = cheatsheet(app.clone(), mode.clone());
+        let quit = rows.iter().position(|r| r.ends_with(" quit")).unwrap();
+        assert_eq!(
+            rows[quit + 1..quit + 6],
+            [
+                "",
+                " warnings:",
+                " config: unknown key 'colour'",
+                " W-13: unknown column 'Doign'",
+                "",
+            ],
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn every_view_action_has_a_cheatsheet_row_and_a_hint_word() {
+    for mode in views() {
+        let ctx = context(&mode).unwrap();
+        let rows = cheatsheet(work_example(), mode);
+        for &a in ctx.actions() {
+            let (word, description) = label(ctx, a).unwrap_or_default();
+            assert!(!word.is_empty(), "{ctx:?} {a:?}");
+            assert!(!description.is_empty(), "{ctx:?} {a:?}");
+            // Uncut and above the status line at 80x24.
+            let (description, name) =
+                (format!("  {description}"), format!("  {}", a.config_name()));
+            assert!(
+                rows[1..23]
+                    .iter()
+                    .any(|r| r.contains(&description) && r.ends_with(&name)),
+                "{ctx:?} {a:?}: {rows:#?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn hint_row_shows_the_view_keys_in_cheatsheet_order_with_help_at_the_right() {
+    let mut app = work_example();
+    for (mode, w, h, want) in [
+        (
+            Mode::Board,
+            80,
+            24,
+            " k up  j down  h left  l right  H move left  L move right  o open        ? help",
+        ),
+        (
+            Mode::Board,
+            120,
+            40,
+            " k up  j down  h left  l right  H move left  L move right  o open  r resume  n new  e edit  b board  d delete    ? help",
+        ),
+        (
+            Mode::Trash { sel: 0 },
+            80,
+            24,
+            " k up  j down  enter restore  q back                                     ? help",
+        ),
+    ] {
+        app.mode = mode;
+        let rows = rows(&render(&app, w, h));
+        assert_eq!(rows[usize::from(h) - 2], want, "{w}x{h}");
+    }
+}
+
+#[test]
+fn hint_row_is_cut_to_fit_and_keeps_help() {
+    let mut app = work_example();
+    app.mode = Mode::Trash { sel: 0 };
     assert_eq!(
-        rows[at + 1..at + 3],
-        [
-            " config: unknown key 'colour'",
-            " W-13: unknown column 'Doign'"
-        ]
+        rows(&render(&app, 40, 24))[22],
+        " k up  j down  enter restore     ? help"
     );
-    assert_eq!(rows[at + 3], "");
+    assert_eq!(rows(&render(&app, 10, 24))[22], "   ? help");
+}
+
+#[test]
+fn hint_row_follows_the_config_keys() {
+    let fx = TuiFixture::new(Some("work_example"));
+    edit_config(&fx, "quit = [\"q\", \"esc\"]", "quit = [\"esc\", \"q\"]");
+    edit_config(&fx, "help = \"?\"", "help = \"f1\"");
+    let mut app = fx.prepared_app();
+    app.mode = Mode::Trash { sel: 0 };
+    assert_eq!(
+        rows(&render(&app, 80, 24))[22],
+        " k up  j down  enter restore  esc back                                  f1 help"
+    );
+}
+
+#[test]
+fn hint_line_false_hides_the_row_in_every_view() {
+    let fx = TuiFixture::new(Some("work_example"));
+    let shown = fx.prepared_app();
+    edit_config(&fx, "hint_line = true", "hint_line = false");
+    let hidden = fx.prepared_app();
+    for mode in views() {
+        for (mut app, rows_with_help) in [(shown.clone(), 1), (hidden.clone(), 0)] {
+            app.mode = mode.clone();
+            let rows = rows(&render(&app, 80, 24));
+            let n = rows.iter().filter(|r| r.ends_with("? help")).count();
+            assert_eq!(n, rows_with_help, "{mode:?}: {rows:#?}");
+        }
+    }
+}
+
+#[test]
+fn menus_prompts_and_help_have_no_hint_row() {
+    let mut app = work_example();
+    for keys in [&["n"][..], &["n", "enter"], &["b"], &["d"], &["?"]] {
+        app.mode = Mode::Board;
+        press(&mut app, keys);
+        let rows = rows(&render(&app, 80, 24));
+        assert!(!rows.iter().any(|r| r.ends_with("? help")), "{keys:?}");
+    }
 }
 
 #[test]

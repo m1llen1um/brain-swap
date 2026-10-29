@@ -33,7 +33,7 @@ In a shell:
 - `brain-swap restore W-1 Doing` brings a deleted card back from the trash.
 - `brain-swap link W-1 --session <id>` links a session to a card.
 
-Board keys: `hjkl` move, `H` `L` move card, `o` `enter` open, `r` jump to or resume the session, `n` new, `e` edit, `d` delete, `t` trash, `b` board, `?` help, `q` quit. Resuming an ended session is off until `claude_resume = true` is set at the top of the config.
+Board keys: `hjkl` move, `H` `L` move card, `o` `enter` open, `r` jump to or resume the session, `n` new, `e` edit, `d` delete, `t` trash, `b` board, `?` the keys of the view you are in, `q` quit. Resuming an ended session is off until `claude_resume = true` is set at the top of the config.
 
 The full guide with examples is [docs/usage.md](docs/usage.md).
 

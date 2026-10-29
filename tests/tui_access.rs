@@ -6,7 +6,7 @@ use brain_swap::core::keys::{Action, KeyMap};
 use brain_swap::core::model::CardId;
 use brain_swap::core::time::parse_stamp;
 use brain_swap::tui::app::{App, Effect, MenuPurpose, Mode};
-use common::tui::{NOW, TuiFixture, assert_no_colour, press, render, rows};
+use common::tui::{NOW, TuiFixture, assert_no_colour, press, render};
 
 fn board() -> App {
     TuiFixture::new(Some("work_example")).app()
@@ -92,19 +92,6 @@ fn shell_modes_have_a_default_way_out() {
             }
             Some(e) => assert_eq!(effects, [e], "{k}"),
         }
-    }
-}
-
-#[test]
-fn help_fits_80x24() {
-    let rows = rows(&render(&help(), 80, 24));
-    for a in Action::all() {
-        let name = format!(" {:<14}", a.config_name());
-        assert!(
-            rows[..23].iter().any(|r| r.starts_with(&name)),
-            "{}",
-            a.config_name()
-        );
     }
 }
 
