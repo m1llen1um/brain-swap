@@ -159,5 +159,42 @@ fn heading_after_history_is_not_the_title() {
         &TimeZone::UTC,
     )
     .card;
-    assert_eq!((c.title.as_str(), c.body.as_str()), ("(untitled)", ""));
+    // It ends the history and is body text again, not the title.
+    assert_eq!(
+        (c.title.as_str(), c.body.as_str()),
+        ("(untitled)", "# late title\n")
+    );
+}
+
+/// A card whose history is followed by a section added by hand above the timeline.
+const SECTION_AFTER: &str = "---\ncolumn: Todo\n---\n# x\n\n## Goal\ngoal text\n\n## History\n\n- 2026-10-27T10:00:00+03:00 created in Todo\n\n## Findings\nThe writer drops quotes.\n- [ ] escape quotes\n\n## Timeline\n\n### 2026-10-27T10:00:00+03:00\n- Doing: d\n";
+
+#[test]
+fn a_section_after_the_history_is_body_text_again() {
+    let card = parse(
+        CardId::parse("W-1").unwrap(),
+        Path::new("W-1.md"),
+        SECTION_AFTER.as_bytes(),
+        "Todo",
+        &TimeZone::UTC,
+    )
+    .card;
+    assert!(card.body.contains("goal text"), "{:?}", card.body);
+    assert!(
+        card.body
+            .contains("## Findings\nThe writer drops quotes.\n- [ ] escape quotes"),
+        "{:?}",
+        card.body
+    );
+    assert!(!card.body.contains("created in Todo"), "{:?}", card.body);
+    assert_eq!(card.notes.len(), 1);
+}
+
+#[test]
+fn an_event_after_a_section_that_follows_the_history_lands_in_the_history() {
+    let want = SECTION_AFTER.replace(
+        "created in Todo\n\n## Findings",
+        &format!("created in Todo\n{LINE}\n\n## Findings"),
+    );
+    assert_eq!(append(SECTION_AFTER), want);
 }

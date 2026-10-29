@@ -240,7 +240,7 @@ A card whose `column:` is not one of the board's columns, after a hand edit of t
 
 ### Card history
 
-Each card file keeps a `## History` section just before `## Timeline`, one line per event, oldest first: `created in <column>`, `moved <from> -> <to>`, `edited`, `trashed` and `restored`. `edited` comes from a save through `e` and from a todo change in card detail. Parks are notes, not events, and a column rename or a hand edit of the file records nothing. Card detail, `show`, `context` and `/bs-back` leave the history out; `e` shows it.
+Each card file keeps a `## History` section just before `## Timeline`, one line per event, oldest first: `created in <column>`, `moved <from> -> <to>`, `edited`, `trashed` and `restored`. `edited` comes from a save through `e` and from a todo change in card detail. Parks are notes, not events, and a column rename or a hand edit of the file records nothing. The history ends at the next heading, so a section you add between `## History` and `## Timeline` is still part of the card's body. Card detail, `show`, `context` and `/bs-back` leave the history out; `e` shows it.
 
 ## Configuration
 

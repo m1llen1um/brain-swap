@@ -31,7 +31,9 @@ pub fn parse(id: CardId, path: &Path, bytes: &[u8], default_column: &str, tz: &T
             .map(str::trim)
             .filter(|v| !v.is_empty())
     };
-    let Layout { title, body, .. } = layout(&text);
+    let Layout {
+        title, body, rest, ..
+    } = layout(&text);
     let card = Card {
         id,
         path: path.to_path_buf(),
@@ -39,7 +41,7 @@ pub fn parse(id: CardId, path: &Path, bytes: &[u8], default_column: &str, tz: &T
         column: key("column").unwrap_or(default_column).to_string(),
         template: key("template").map(String::from),
         created: key("created").and_then(|s| parse_stamp(s, tz)),
-        body: text[body].to_string(),
+        body: text[body].to_string() + rest.map_or("", |r| &text[r]),
         notes: note_blocks(&text)
             .into_iter()
             .map(|r| note(&text[r], tz))
@@ -254,14 +256,15 @@ pub fn todos(body: &str) -> Vec<Todo> {
     for raw in body.split_inclusive('\n') {
         let (from, line) = (at, raw.trim_end());
         at += raw.len();
+        // A fence may be indented under a list item.
+        let item = line.trim_start_matches([' ', '\t']);
         if let Some(f) = fence {
-            if line.starts_with(f) {
+            if item.starts_with(f) {
                 fence = None;
             }
             continue;
         }
-        fence = ["```", "~~~"].into_iter().find(|f| line.starts_with(f));
-        let item = line.trim_start_matches([' ', '\t']);
+        fence = ["```", "~~~"].into_iter().find(|f| item.starts_with(f));
         let Some((done, rest)) = [(false, "- [ ]"), (true, "- [x]")]
             .into_iter()
             .find_map(|(d, b)| Some((d, item.strip_prefix(b)?)))
@@ -279,12 +282,16 @@ pub fn todos(body: &str) -> Vec<Todo> {
     out
 }
 
-/// The todo items of a card file's text, with ranges into it.
+/// The todo items of a card file's text, with ranges into it; the body may resume after the
+/// history.
 fn file_todos(text: &str) -> Vec<Todo> {
-    let body = layout(text).body;
-    let mut items = todos(&text[body.clone()]);
-    for t in &mut items {
-        t.line = t.line.start + body.start..t.line.end + body.start;
+    let l = layout(text);
+    let mut items = Vec::new();
+    for part in [Some(l.body), l.rest].into_iter().flatten() {
+        items.extend(todos(&text[part.clone()]).into_iter().map(|mut t| {
+            t.line = t.line.start + part.start..t.line.end + part.start;
+            t
+        }));
     }
     items
 }
@@ -312,7 +319,7 @@ pub fn toggle_todo(
     Ok(out)
 }
 
-/// Inserts `- [ ] <text>` on the line after the last todo item; with none, under a new
+/// Inserts `- [ ] <text>` after the last todo item and the deeper lines under it; with none, under a new
 /// `## Todo` heading after the body's last non-blank line.
 pub fn add_todo(name: &str, bytes: &[u8], text: &str) -> crate::core::error::Result<Appended> {
     check_writable(name, bytes)?;
@@ -321,9 +328,19 @@ pub fn add_todo(name: &str, bytes: &[u8], text: &str) -> crate::core::error::Res
     let item = format!("- [ ] {}{eol}", text.trim());
     let (at, mut add) = match file_todos(all).last() {
         Some(t) => {
-            let end = all[t.line.end..]
+            let indent = |l: &str| l.len() - l.trim_start_matches([' ', '\t']).len();
+            let own = indent(&all[t.line.clone()]);
+            let mut end = all[t.line.end..]
                 .find('\n')
                 .map_or(all.len(), |i| t.line.end + i + 1);
+            // Its sub-items and continuation lines, indented deeper, go with it.
+            for raw in all[end..].split_inclusive('\n') {
+                let line = raw.trim_end();
+                if line.is_empty() || indent(line) <= own {
+                    break;
+                }
+                end += raw.len();
+            }
             (end, item)
         }
         None => (
@@ -405,8 +422,10 @@ fn after_last_line(text: &str, range: Range<usize>) -> usize {
 struct Layout<'a> {
     title: Option<&'a str>,
     body: Range<usize>,
-    /// After the last `## History` before the timeline, up to `## Timeline`.
+    /// After the last `## History` before the timeline, up to the next heading.
     history: Option<Range<usize>>,
+    /// Body text again: from a heading after the history up to `## Timeline`.
+    rest: Option<Range<usize>>,
     /// After `## Timeline`, up to the post.
     timeline: Option<Range<usize>>,
 }
@@ -418,7 +437,8 @@ fn layout(text: &str) -> Layout<'_> {
         _ => 0,
     };
     let (mut title, mut body) = (None, start..text.len());
-    let (mut history, mut timeline) = (None::<Range<usize>>, None::<Range<usize>>);
+    let (mut history, mut rest, mut timeline): (Option<Range<usize>>, Option<Range<usize>>, _) =
+        (None, None, None::<Range<usize>>);
     let mut fence = None;
     let mut at = start;
     for raw in text[start..].split_inclusive('\n') {
@@ -436,14 +456,23 @@ fn layout(text: &str) -> Layout<'_> {
                 break;
             }
         } else if line == "## Timeline" {
-            match &mut history {
-                Some(h) => h.end = from,
-                None => body.end = from,
+            match (&mut rest, &mut history) {
+                (Some(r), _) => r.end = from,
+                (None, Some(h)) => h.end = from,
+                (None, None) => body.end = from,
             }
             timeline = Some(at..text.len());
         } else if line == "## History" {
+            // The last one wins: an earlier one and what follows it are body text.
             body.end = from;
+            rest = None;
             history = Some(at..text.len());
+        } else if let (Some(h), None) = (&mut history, &rest)
+            && (line.starts_with("# ") || line.starts_with("## "))
+        {
+            // A section added after the history, above the timeline.
+            h.end = from;
+            rest = Some(from..text.len());
         } else if title.is_none()
             && history.is_none()
             && let Some(t) = line.strip_prefix("# ")
@@ -456,6 +485,7 @@ fn layout(text: &str) -> Layout<'_> {
         title,
         body,
         history,
+        rest,
         timeline,
     }
 }

@@ -150,3 +150,44 @@ fn a_fenced_box_does_not_count_as_the_last_item() {
     let a = add_todo("W-1.md", card.as_bytes(), "real").unwrap();
     assert_eq!(text(a.bytes), format!("{card}\n## Todo\n\n- [ ] real\n"));
 }
+
+#[test]
+fn todos_of_a_section_after_the_history_count_and_toggle() {
+    let card = "---\ncolumn: Doing\n---\n# x\n\n- [ ] first\n\n## History\n\n- 2026-10-27T10:00:00+03:00 created in Todo\n\n## Findings\n- [ ] escape quotes\n\n## Timeline\n";
+    assert_eq!(
+        items(card),
+        [
+            (false, "first".to_string()),
+            (false, "escape quotes".to_string())
+        ]
+    );
+    let toggled = text(toggle_todo("W-1.md", card.as_bytes(), 1, "escape quotes").unwrap());
+    assert_eq!(
+        toggled,
+        card.replace("- [ ] escape quotes", "- [x] escape quotes")
+    );
+}
+
+#[test]
+fn added_item_follows_the_last_item_with_its_sub_bullets_and_continuation_lines() {
+    let card = "---\ncolumn: Doing\n---\n# x\n\n- [ ] retry failed calls\n  - only for 5xx\n    and only twice\n  - at most 3 attempts\nnext paragraph\n\n## Timeline\n";
+    let a = add_todo("W-1.md", card.as_bytes(), "write").unwrap();
+    assert_eq!(
+        text(a.bytes),
+        card.replace(
+            "  - at most 3 attempts\n",
+            "  - at most 3 attempts\n- [ ] write\n"
+        )
+    );
+}
+
+#[test]
+fn boxes_in_a_fence_indented_under_a_list_item_are_not_items() {
+    let card = "---\ncolumn: Doing\n---\n# x\n\n- [ ] real\n1. Put this in the PR template:\n   ```markdown\n   - [ ] tests pass\n   ```\n\n## Timeline\n";
+    assert_eq!(items(card), [(false, "real".to_string())]);
+    let a = add_todo("W-1.md", card.as_bytes(), "ask review").unwrap();
+    assert_eq!(
+        text(a.bytes),
+        card.replace("- [ ] real\n", "- [ ] real\n- [ ] ask review\n")
+    );
+}
