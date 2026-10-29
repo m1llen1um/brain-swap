@@ -146,7 +146,7 @@ brain-swap link W-1 --session <session-id>
 brain-swap context --session <session-id>
 ```
 
-`brain-swap jump W-1` focuses the card's pane; outside herdr it prints `not in herdr` and the folder where the card was parked.
+`brain-swap jump W-1` focuses the pane that runs the card's session: the recorded pane, or the pane the session moved to; outside herdr it prints `not in herdr` and the folder where the card was parked.
 
 Bring a deleted card back from the trash into a column:
 
@@ -237,6 +237,10 @@ Pick a row with `j` `k` and press `enter`, or press `esc` to create nothing. The
 Each change is written to the `columns:` line of `board.md` at once. The first and the last column stay in place: they can be renamed, but not moved or removed, and no column is added after the last. The columns between them can be added, renamed, moved and removed. A board keeps at least 3 columns, and a column that still has cards cannot be removed. A name cannot be empty or contain a comma, and no two columns share a name, ignoring case. When the editor refuses a change, the status line says why.
 
 A card whose `column:` is not one of the board's columns, after a hand edit of the card or of `board.md`, is not on the board. When `brain-swap` opens a board with such a card, it first shows the card's ID, title and column with a menu of the board's columns: pick one with `j` `k` and `enter` to move the card there, or press `esc` to skip it. A skipped card stays off the board, and its menu comes back the next time `brain-swap` opens the board; switching boards with `b` shows no menu. Until then `ls` and the picker leave the card out, while `show`, `move` and the other commands that take its ID still find it.
+
+### Card history
+
+Each card file keeps a `## History` section just before `## Timeline`, one line per event, oldest first: `created in <column>`, `moved <from> -> <to>`, `edited`, `trashed` and `restored`. `edited` comes from a save through `e` and from a todo change in card detail. Parks are notes, not events, and a column rename or a hand edit of the file records nothing. Card detail, `show`, `context` and `/bs-back` leave the history out; `e` shows it.
 
 ## Configuration
 

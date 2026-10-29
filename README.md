@@ -37,6 +37,8 @@ Board keys: `hjkl` move, `H` `L` move card, `o` `enter` open, `r` jump to or res
 
 Card detail keys: `tab` next section, `j` `k` move in it, `z` collapse, `m` move card, `space` tick todo, `a` add todo, `p` park, `P` promote note, `u` open URL, `y` `Y` copy note or ID, `r` resume, `e` edit, `d` delete, `q` back.
 
+Column editor keys: `j` `k` select, `a` add, `e` rename, `d` remove, `K` `J` move, `q` back. In the trash, `enter` restores the selected card.
+
 The full guide with examples is [docs/usage.md](docs/usage.md).
 
 ## Install
