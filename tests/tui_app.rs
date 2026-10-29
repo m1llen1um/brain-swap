@@ -5,7 +5,8 @@ mod common;
 use brain_swap::core::keys::{Action, Key, KeyContext, KeyMap, KeyPress};
 use brain_swap::core::model::CardId;
 use brain_swap::tui::app::{
-    Effect, Input, MenuPurpose, Mode, Selection, context, initial_selection, key_press, update,
+    Detail, Effect, Input, MenuPurpose, Mode, ParkForm, Section, Selection, context,
+    initial_selection, key_press, update,
 };
 use common::tui::{TuiFixture, key, press, write_card};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -209,12 +210,53 @@ fn ts5_2_mode_maps_to_key_context() {
     let cases = [
         (Mode::Board, Some(KeyContext::Board)),
         (
-            Mode::Detail {
+            Mode::Detail(Detail {
                 card,
-                note: 0,
+                focus: Section::Body,
+                collapsed: Vec::new(),
                 scroll: 0,
-            },
+                body: 0,
+                todo: 0,
+                note: 0,
+            }),
             Some(KeyContext::Detail),
+        ),
+        (
+            Mode::TodoInput {
+                card,
+                buf: String::new(),
+                back: back(),
+            },
+            Some(KeyContext::TitleInput),
+        ),
+        (
+            Mode::ParkForm {
+                form: Box::new(ParkForm {
+                    card,
+                    parts: Default::default(),
+                    field: 0,
+                    from: Default::default(),
+                }),
+                back: back(),
+            },
+            Some(KeyContext::ParkForm),
+        ),
+        (
+            Mode::UrlPick {
+                card,
+                urls: vec!["https://example.com".into()],
+                sel: 0,
+                back: back(),
+            },
+            Some(KeyContext::Picker),
+        ),
+        (
+            Mode::ColumnMenu {
+                purpose: MenuPurpose::Move(card),
+                sel: 0,
+                back: back(),
+            },
+            Some(KeyContext::Picker),
         ),
         (Mode::TemplatePick { sel: 0 }, Some(KeyContext::Picker)),
         (Mode::BoardPick { sel: 0 }, Some(KeyContext::Picker)),

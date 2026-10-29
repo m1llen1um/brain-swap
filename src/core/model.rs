@@ -130,7 +130,7 @@ pub struct NewCard {
     pub body: String,
 }
 
-/// The values a switch note is rendered from; stamp and cwd are required.
+/// The values a switch note is rendered from; a note without a place gets no `where:` line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewNote {
     pub at: Stamp,
@@ -138,7 +138,7 @@ pub struct NewNote {
     pub doing: String,
     pub next: String,
     pub watch_out: String,
-    pub cwd: PathBuf,
+    pub cwd: Option<PathBuf>,
     pub herdr: Option<HerdrPlace>,
     pub session: Option<String>,
 }

@@ -5,12 +5,13 @@
 //! `locate` and its callers share a 3 second budget, each call asking for `min(2 s, rest)`.
 //! `focus` uses `agent focus` for an agent pane, else `workspace focus` then `tab focus`.
 //! `start` opens a focused pane, tab or workspace and runs a command in it, on its own budget.
+//! `live_sessions` lists the session of every pane, as the moved search reads them.
 
 mod common;
 
 use brain_swap::adapters::herdr::{
     BUDGET, Budget, CALL_TIMEOUT, FocusError, Focused, LivePane, PaneStatus, Target, capture,
-    focus, list_panes, locate, pane_session, start, workspace_ids,
+    focus, list_panes, live_sessions, locate, pane_session, start, workspace_ids,
 };
 use brain_swap::adapters::runner::{Answer, FakeRunner, RunOutcome, Runner};
 use brain_swap::core::env::Env;
@@ -414,6 +415,32 @@ fn no_pane_with_the_session_is_closed() {
     let fake = moved().on("pane list --workspace w7Q", Answer::ok(&shell));
     assert_eq!(search(&fake), PaneStatus::Closed);
     assert_eq!(fake.calls(), FOUR);
+}
+
+#[test]
+fn live_sessions_lists_the_session_of_every_pane_of_every_workspace() {
+    let fake = moved();
+    assert_eq!(
+        live_sessions(&fake),
+        Some(vec![
+            "9b1e04d2-5c1f-4b0e-8a57-0d3c2f6e1a90".to_string(),
+            "55583127-a22a-49bc-a803-e777c377a595".to_string(),
+        ])
+    );
+    assert_eq!(fake.calls(), FOUR[1..]);
+}
+
+#[test]
+fn live_sessions_is_none_when_herdr_does_not_answer() {
+    for (call, answer) in [
+        ("workspace list", Answer::Hang),
+        ("workspace list", Answer::fail(1, "x")),
+        ("pane list --workspace w7Q", Answer::Hang),
+        ("workspace list", Answer::SpawnFailed("no herdr".into())),
+    ] {
+        let fake = moved().on(call, answer.clone());
+        assert_eq!(live_sessions(&fake), None, "{call} {answer:?}");
+    }
 }
 
 #[test]

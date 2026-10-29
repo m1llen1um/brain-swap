@@ -6,11 +6,12 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::adapters::herdr::{PaneStatus, Target};
 use crate::core::board_file::ColumnOp;
+use crate::core::card_file::todos;
 use crate::core::keys::{Action, Key, KeyContext, KeyMap, KeyPress};
-use crate::core::model::{Board, BoardMeta, Card, CardId};
+use crate::core::model::{Board, BoardMeta, Card, CardId, Note, Place};
 use crate::core::time::Stamp;
 
-/// Lines `scroll_down` and `scroll_up` move the Detail body.
+/// Rows `scroll_down` and `scroll_up` move the whole card detail view.
 pub const SCROLL_STEP: u16 = 10;
 
 /// The rows of the resume menu, in order.
@@ -47,6 +48,11 @@ pub struct App {
     pub trash: Vec<Card>,
     /// Each view shows its key hint row.
     pub hint_line: bool,
+    /// The sessions herdr reported live when card detail last opened; `None` when herdr was not
+    /// asked or did not answer.
+    pub live: Option<Vec<String>>,
+    /// The terminal's columns and rows at the last draw.
+    pub size: (u16, u16),
 }
 
 /// `column` indexes the board's columns.
@@ -56,14 +62,132 @@ pub struct Selection {
     pub card: Option<CardId>,
 }
 
+/// A section of card detail that `next_section` focuses, in tab order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Body,
+    Todo,
+    Timeline,
+}
+
+/// Card detail of one card: the focused section, the collapsed ones and where each one is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detail {
+    pub card: CardId,
+    pub focus: Section,
+    /// Shown as their heading only.
+    pub collapsed: Vec<Section>,
+    /// Rows the whole view is scrolled by.
+    pub scroll: u16,
+    /// Body lines scrolled past.
+    pub body: u16,
+    /// The todo cursor, an index into the card's todo items.
+    pub todo: usize,
+    /// The timeline cursor, an index into the card's notes below the latest one.
+    pub note: usize,
+}
+
+impl Detail {
+    /// Detail as it opens: the body focused, nothing collapsed, the timeline on its newest note.
+    pub fn open(card: &Card) -> Detail {
+        Detail {
+            card: card.id,
+            focus: Section::Body,
+            collapsed: Vec::new(),
+            scroll: 0,
+            body: 0,
+            todo: 0,
+            note: card.notes.len().saturating_sub(2),
+        }
+    }
+
+    pub fn expanded(&self, section: Section) -> bool {
+        !self.collapsed.contains(&section)
+    }
+
+    /// The note `resume`, `copy_note` and `promote` act on: the timeline's selected one when the
+    /// expanded timeline has focus, else the latest one.
+    pub fn shown(&self, card: &Card) -> Option<usize> {
+        let n = card.notes.len();
+        match self.focus {
+            Section::Timeline if n >= 2 && self.expanded(Section::Timeline) => {
+                Some(self.note.min(n - 2))
+            }
+            _ => n.checked_sub(1),
+        }
+    }
+
+    /// Keeps each cursor within `card`.
+    fn clamp(&mut self, card: &Card) {
+        let last = |n: usize| n.saturating_sub(1);
+        let lines = u16::try_from(last(body_lines(&card.body).len())).unwrap_or(u16::MAX);
+        self.body = self.body.min(lines);
+        self.todo = self.todo.min(last(todos(&card.body).len()));
+        self.note = self.note.min(card.notes.len().saturating_sub(2));
+    }
+}
+
+/// The park form over card detail: Doing, Next and Watch out, filled from the latest note.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParkForm {
+    pub card: CardId,
+    pub parts: [String; 3],
+    /// The index of the focused part.
+    pub field: usize,
+    /// The latest note, empty without one.
+    pub from: Draft,
+}
+
+impl ParkForm {
+    pub fn open(card: &Card) -> ParkForm {
+        let from = card.latest_note().map(Draft::of).unwrap_or_default();
+        ParkForm {
+            card: card.id,
+            parts: from.parts.clone(),
+            field: 0,
+            from,
+        }
+    }
+
+    /// The note to append, in the latest note's place: `auto` while the latest note was and one
+    /// filled-in part is unchanged.
+    pub fn draft(&self) -> Draft {
+        let kept = self.parts.iter().zip(&self.from.parts).any(|(p, f)| p == f);
+        Draft {
+            parts: self.parts.clone(),
+            auto: self.from.auto && kept,
+            place: self.from.place.clone(),
+        }
+    }
+}
+
+/// A note to append: Doing, Next and Watch out, its flag and its place; the runtime stamps it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Draft {
+    pub parts: [String; 3],
+    pub auto: bool,
+    pub place: Place,
+}
+
+impl Draft {
+    /// A copy of `note` with its flag and place.
+    pub fn of(note: &Note) -> Draft {
+        Draft {
+            parts: [
+                note.doing.clone(),
+                note.next.clone(),
+                note.watch_out.clone(),
+            ],
+            auto: note.auto,
+            place: note.place.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mode {
     Board,
-    Detail {
-        card: CardId,
-        note: usize,
-        scroll: u16,
-    },
+    Detail(Detail),
     TemplatePick {
         sel: usize,
     },
@@ -113,6 +237,23 @@ pub enum Mode {
         rename: bool,
         buf: String,
     },
+    /// The text of a new todo item of the card.
+    TodoInput {
+        card: CardId,
+        buf: String,
+        back: Box<Mode>,
+    },
+    ParkForm {
+        form: Box<ParkForm>,
+        back: Box<Mode>,
+    },
+    /// The card's URLs to open one of; `sel` indexes `urls`.
+    UrlPick {
+        card: CardId,
+        urls: Vec<String>,
+        sel: usize,
+        back: Box<Mode>,
+    },
     ConfigError(String),
 }
 
@@ -123,6 +264,8 @@ pub enum MenuPurpose {
     Restore(CardId),
     /// Moves the card, whose column is not on the board, into the column.
     Stray(CardId),
+    /// Moves the card from card detail; its own column does nothing.
+    Move(CardId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,6 +274,8 @@ pub enum Input {
     Tick(Stamp),
     Reloaded(Board),
     TrashLoaded(Vec<Card>),
+    /// The sessions herdr reports live, `None` when it did not answer.
+    Live(Option<Vec<String>>),
     Done(Outcome),
 }
 
@@ -140,6 +285,9 @@ pub enum Outcome {
     Created(CardId),
     Edited(CardId),
     Restored(CardId),
+    Parked(CardId),
+    Copied,
+    NoClipboard,
     Failed(String),
     /// Focused a live session or resumed one; the TUI quits.
     Jumped,
@@ -175,6 +323,14 @@ pub enum Effect {
     LoadTrash,
     Restore(CardId, String),
     Columns(ColumnOp),
+    /// Asks herdr once which sessions are live, for card detail's markers.
+    LoadLive,
+    /// Flips todo item `.1` of the card, which must still read `.2`.
+    Toggle(CardId, usize, String),
+    AddTodo(CardId, String),
+    Park(CardId, Draft),
+    OpenUrl(String),
+    Copy(String),
     Quit,
 }
 
@@ -196,6 +352,8 @@ impl App {
             boards: Vec::new(),
             trash: Vec::new(),
             hint_line: true,
+            live: None,
+            size: (80, 24),
         }
     }
 
@@ -229,7 +387,7 @@ impl App {
     pub fn menu_card(&self, purpose: &MenuPurpose) -> Option<&Card> {
         match purpose {
             MenuPurpose::Restore(id) => self.trash.iter().find(|c| c.id == *id),
-            MenuPurpose::Stray(id) => self.board.card(*id),
+            MenuPurpose::Stray(id) | MenuPurpose::Move(id) => self.board.card(*id),
         }
     }
 }
@@ -345,17 +503,21 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
         }
         Input::Reloaded(board) if board.name == app.board.name => {
             reload(app, board);
-            // A Detail, shown or behind Help, the delete confirmation or the resume menu, keeps
-            // its note clamped, or leaves when its card is gone; so do those over the board.
+            // A Detail, shown or behind Help, a menu or a prompt over it, keeps its cursors
+            // clamped, or leaves when its card is gone; so do those over the board.
             let detail = match &mut app.mode {
                 Mode::Help { back }
                 | Mode::DeleteConfirm { back, .. }
-                | Mode::ResumeMenu { back, .. } => &mut **back,
+                | Mode::ResumeMenu { back, .. }
+                | Mode::ColumnMenu { back, .. }
+                | Mode::TodoInput { back, .. }
+                | Mode::ParkForm { back, .. }
+                | Mode::UrlPick { back, .. } => &mut **back,
                 m => m,
             };
-            if let Mode::Detail { card, note, .. } = detail {
-                match app.board.card(*card) {
-                    Some(c) => *note = (*note).min(c.notes.len().saturating_sub(1)),
+            if let Mode::Detail(d) = detail {
+                match app.board.card(d.card) {
+                    Some(c) => d.clamp(c),
                     None => app.mode = Mode::Board,
                 }
             }
@@ -375,6 +537,10 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             }
             return Vec::new();
         }
+        Input::Live(live) => {
+            app.live = live;
+            return Vec::new();
+        }
         Input::TrashLoaded(cards) => {
             app.trash = cards;
             if let Mode::Trash { sel } = &mut app.mode {
@@ -391,7 +557,11 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
         }
         // Selects the card and focuses its column; the mode stays.
         Input::Done(
-            Outcome::Moved(id) | Outcome::Created(id) | Outcome::Edited(id) | Outcome::Restored(id),
+            Outcome::Moved(id)
+            | Outcome::Created(id)
+            | Outcome::Edited(id)
+            | Outcome::Restored(id)
+            | Outcome::Parked(id),
         ) => {
             if let Some(column) = (0..app.board.meta.columns.len())
                 .find(|&i| app.board.cards_in(i).iter().any(|c| c.id == id))
@@ -420,6 +590,17 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             return Vec::new();
         }
         Input::Done(Outcome::Jumped) => return vec![Effect::Quit],
+        Input::Done(Outcome::Copied) => {
+            app.status = Some("copied".into());
+            return Vec::new();
+        }
+        Input::Done(Outcome::NoClipboard) => {
+            app.mode = Mode::Message {
+                text: "no clipboard tool found (wl-copy, xclip or pbcopy)".into(),
+                back: Box::new(app.mode.clone()),
+            };
+            return Vec::new();
+        }
         // Over the mode the resume started from.
         Input::Done(Outcome::Dead(card, note)) => {
             app.status = None;
@@ -624,17 +805,15 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             app.mode = Mode::Columns { sel };
             effects
         }
-        (Mode::Board, Some(Action::Open)) => {
-            if let Some(card) = app.selected_card() {
-                let note = card.notes.len().saturating_sub(1);
-                app.mode = Mode::Detail {
-                    card: card.id,
-                    note,
-                    scroll: 0,
-                };
+        // The markers wait for one herdr probe.
+        (Mode::Board, Some(Action::Open)) => match app.selected_card() {
+            Some(card) => {
+                app.mode = Mode::Detail(Detail::open(card));
+                app.live = None;
+                vec![Effect::LoadLive]
             }
-            Vec::new()
-        }
+            None => Vec::new(),
+        },
         // Same row in the target column, clamped to its last card; nothing wraps.
         (Mode::Board, Some(a @ (Action::Up | Action::Down | Action::Left | Action::Right))) => {
             let (b, col) = (&app.board, app.sel.column);
@@ -667,44 +846,159 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             })
             .into_iter()
             .collect(),
-        (Mode::Detail { .. }, Some(a @ (Action::Up | Action::Down))) => {
-            if let Mode::Detail { card, note, .. } = &mut app.mode {
-                let last = app
-                    .board
-                    .card(*card)
-                    .map_or(0, |c| c.notes.len().saturating_sub(1));
-                *note = match a {
-                    Action::Up => (*note + 1).min(last),
-                    _ => note.saturating_sub(1),
+        // Within the focused section, when it is expanded.
+        (Mode::Detail(_), Some(a @ (Action::Up | Action::Down))) => {
+            let down = a == Action::Down;
+            if let Mode::Detail(d) = &mut app.mode
+                && let Some(card) = app.board.card(d.card)
+                && d.expanded(d.focus)
+            {
+                let step = |at: usize, last: usize| match down {
+                    true => (at + 1).min(last),
+                    false => at.saturating_sub(1),
+                };
+                match d.focus {
+                    Section::Body => {
+                        let last = body_lines(&card.body).len().saturating_sub(1);
+                        let at = step(usize::from(d.body), last);
+                        d.body = u16::try_from(at).unwrap_or(u16::MAX);
+                    }
+                    Section::Todo => {
+                        d.todo = step(d.todo, todos(&card.body).len().saturating_sub(1))
+                    }
+                    // Newest first: down is the older note.
+                    Section::Timeline => {
+                        let last = card.notes.len().saturating_sub(2);
+                        d.note = match down {
+                            true => d.note.saturating_sub(1),
+                            false => (d.note + 1).min(last),
+                        };
+                    }
+                }
+            }
+            follow(app);
+            Vec::new()
+        }
+        (Mode::Detail(d), Some(a @ (Action::ScrollDown | Action::ScrollUp))) => {
+            let rows = super::view_detail::lines(app, d, 0).len();
+            let last = u16::try_from(rows.saturating_sub(1)).unwrap_or(u16::MAX);
+            if let Mode::Detail(d) = &mut app.mode {
+                d.scroll = match a {
+                    Action::ScrollDown => d.scroll.saturating_add(SCROLL_STEP).min(last),
+                    _ => d.scroll.saturating_sub(SCROLL_STEP),
                 };
             }
             Vec::new()
         }
-        (Mode::Detail { .. }, Some(a @ (Action::ScrollDown | Action::ScrollUp))) => {
-            if let Mode::Detail { card, scroll, .. } = &mut app.mode {
-                let lines = app
-                    .board
-                    .card(*card)
-                    .map_or(0, |c| body_lines(&c.body).len());
-                let last = u16::try_from(lines.saturating_sub(1)).unwrap_or(u16::MAX);
-                *scroll = match a {
-                    Action::ScrollDown => scroll.saturating_add(SCROLL_STEP).min(last),
-                    _ => scroll.saturating_sub(SCROLL_STEP),
+        (Mode::Detail(_), Some(a @ (Action::NextSection | Action::Collapse))) => {
+            if let Mode::Detail(d) = &mut app.mode {
+                let focus = d.focus;
+                match a {
+                    Action::NextSection => {
+                        d.focus = match focus {
+                            Section::Body => Section::Todo,
+                            Section::Todo => Section::Timeline,
+                            Section::Timeline => Section::Body,
+                        }
+                    }
+                    _ if d.expanded(focus) => d.collapsed.push(focus),
+                    _ => d.collapsed.retain(|&s| s != focus),
+                }
+            }
+            follow(app);
+            Vec::new()
+        }
+        // Only on the cursor's item of the expanded todo list.
+        (Mode::Detail(d), Some(Action::Toggle)) => {
+            let card = app.board.card(d.card);
+            let item = card.and_then(|c| todos(&c.body).into_iter().nth(d.todo));
+            match item {
+                Some(t) if d.focus == Section::Todo && d.expanded(Section::Todo) => {
+                    vec![Effect::Toggle(d.card, d.todo, t.text)]
+                }
+                _ => Vec::new(),
+            }
+        }
+        (Mode::Detail(d), Some(Action::Add)) => {
+            app.mode = Mode::TodoInput {
+                card: d.card,
+                buf: String::new(),
+                back: Box::new(app.mode.clone()),
+            };
+            Vec::new()
+        }
+        // The menu starts on the card's column when the board has it, else on the first.
+        (Mode::Detail(d), Some(Action::Move)) => {
+            if let Some(card) = app.board.card(d.card) {
+                app.mode = Mode::ColumnMenu {
+                    purpose: MenuPurpose::Move(card.id),
+                    sel: column_index(&app.board, card).unwrap_or(0),
+                    back: Box::new(app.mode.clone()),
                 };
             }
             Vec::new()
         }
-        (Mode::Detail { .. }, Some(Action::Quit)) => {
+        (Mode::Detail(d), Some(Action::Park)) => {
+            if let Some(card) = app.board.card(d.card) {
+                app.mode = Mode::ParkForm {
+                    form: Box::new(ParkForm::open(card)),
+                    back: Box::new(app.mode.clone()),
+                };
+            }
+            Vec::new()
+        }
+        // One URL opens at once, several give a pick list.
+        (Mode::Detail(d), Some(Action::OpenUrl)) => {
+            let Some(card) = app.board.card(d.card) else {
+                return Vec::new();
+            };
+            let mut urls = card_urls(card);
+            match urls.len() {
+                0 => {
+                    app.mode = Mode::Message {
+                        text: "no URL in this card".into(),
+                        back: Box::new(app.mode.clone()),
+                    };
+                    Vec::new()
+                }
+                1 => vec![Effect::OpenUrl(urls.remove(0))],
+                _ => {
+                    app.mode = Mode::UrlPick {
+                        card: card.id,
+                        urls,
+                        sel: 0,
+                        back: Box::new(app.mode.clone()),
+                    };
+                    Vec::new()
+                }
+            }
+        }
+        (Mode::Detail(d), Some(Action::CopyId)) => vec![Effect::Copy(d.card.to_string())],
+        // On the note shown; no note, nothing to act on.
+        (Mode::Detail(d), Some(a @ (Action::CopyNote | Action::Promote))) => {
+            let Some(card) = app.board.card(d.card) else {
+                return Vec::new();
+            };
+            match d.shown(card).map(|i| &card.notes[i]) {
+                Some(n) if a == Action::CopyNote => vec![Effect::Copy(note_text(n))],
+                Some(n) => vec![Effect::Park(card.id, Draft::of(n))],
+                None => {
+                    app.mode = Mode::Message {
+                        text: "no note yet".into(),
+                        back: Box::new(app.mode.clone()),
+                    };
+                    Vec::new()
+                }
+            }
+        }
+        (Mode::Detail(_), Some(Action::Quit)) => {
             app.mode = Mode::Board;
             Vec::new()
         }
         // Board targets the jump note, Detail the note shown; no card, no resume.
-        (Mode::Board | Mode::Detail { .. }, Some(Action::Resume)) => {
+        (Mode::Board | Mode::Detail(_), Some(Action::Resume)) => {
             let target = match &app.mode {
-                &Mode::Detail { card, note, .. } => app
-                    .board
-                    .card(card)
-                    .map(|c| (card, (note < c.notes.len()).then_some(note))),
+                Mode::Detail(d) => app.board.card(d.card).map(|c| (c.id, d.shown(c))),
                 _ => app.selected_card().map(|c| (c.id, c.jump_note())),
             };
             match target {
@@ -722,11 +1016,78 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
                 None => Vec::new(),
             }
         }
+        // A text field, as the title.
+        (Mode::TodoInput { card, buf, back }, a) => match a {
+            Some(Action::Confirm) if !buf.trim().is_empty() => {
+                let effect = Effect::AddTodo(*card, buf.trim().to_string());
+                app.mode = (**back).clone();
+                vec![effect]
+            }
+            Some(Action::Cancel) => {
+                app.mode = (**back).clone();
+                Vec::new()
+            }
+            _ => {
+                if let (None, Mode::TodoInput { buf, .. }) = (a, &mut app.mode) {
+                    type_into(buf, press);
+                }
+                Vec::new()
+            }
+        },
+        // Three text fields; enter with all of them blank does nothing.
+        (Mode::ParkForm { form, back }, a) => match a {
+            Some(Action::Confirm) if form.parts.iter().any(|p| !p.trim().is_empty()) => {
+                let effect = Effect::Park(form.card, form.draft());
+                app.mode = (**back).clone();
+                vec![effect]
+            }
+            Some(Action::Cancel) => {
+                app.mode = (**back).clone();
+                Vec::new()
+            }
+            _ => {
+                if let Mode::ParkForm { form, .. } = &mut app.mode {
+                    match a {
+                        Some(Action::NextSection) => form.field = (form.field + 1) % 3,
+                        None => type_into(&mut form.parts[form.field], press),
+                        _ => {}
+                    }
+                }
+                Vec::new()
+            }
+        },
+        (Mode::UrlPick { .. }, Some(a @ (Action::Up | Action::Down))) => {
+            if let Mode::UrlPick { urls, sel, .. } = &mut app.mode {
+                *sel = match a {
+                    Action::Up => sel.saturating_sub(1),
+                    _ => (*sel + 1).min(urls.len().saturating_sub(1)),
+                };
+            }
+            Vec::new()
+        }
+        (
+            Mode::UrlPick {
+                urls, sel, back, ..
+            },
+            Some(a @ (Action::Confirm | Action::Cancel)),
+        ) => {
+            let effects = match a {
+                Action::Confirm => urls
+                    .get(*sel)
+                    .cloned()
+                    .map(Effect::OpenUrl)
+                    .into_iter()
+                    .collect(),
+                _ => Vec::new(),
+            };
+            app.mode = (**back).clone();
+            effects
+        }
         (Mode::Board, Some(Action::Edit)) => app.sel.card.map(Effect::Edit).into_iter().collect(),
-        (Mode::Detail { card, .. }, Some(Action::Edit)) => vec![Effect::Edit(*card)],
-        (Mode::Board | Mode::Detail { .. }, Some(Action::Delete)) => {
-            let card = match app.mode {
-                Mode::Detail { card, .. } => Some(card),
+        (Mode::Detail(d), Some(Action::Edit)) => vec![Effect::Edit(d.card)],
+        (Mode::Board | Mode::Detail(_), Some(Action::Delete)) => {
+            let card = match &app.mode {
+                Mode::Detail(d) => Some(d.card),
                 _ => app.sel.card,
             };
             if let Some(card) = card {
@@ -787,11 +1148,17 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
         }
         (Mode::ColumnMenu { purpose, sel, back }, Some(a @ (Action::Confirm | Action::Cancel))) => {
             let column = app.board.meta.columns.get(*sel).cloned();
+            let current = app
+                .menu_card(purpose)
+                .and_then(|c| column_index(&app.board, c));
             let effects = match (a, purpose, column) {
                 (Action::Confirm, MenuPurpose::Restore(id), Some(c)) => {
                     vec![Effect::Restore(*id, c)]
                 }
                 (Action::Confirm, MenuPurpose::Stray(id), Some(c)) => vec![Effect::Move(*id, c)],
+                (Action::Confirm, MenuPurpose::Move(id), Some(c)) if current != Some(*sel) => {
+                    vec![Effect::Move(*id, c)]
+                }
                 _ => Vec::new(),
             };
             app.mode = (**back).clone();
@@ -869,6 +1236,62 @@ pub fn resume_message(outcome: &Outcome) -> Option<String> {
     Some(lines.join("\n"))
 }
 
+/// Scrolls card detail so its cursor shows.
+fn follow(app: &mut App) {
+    if let Mode::Detail(d) = &app.mode {
+        let scroll = super::view_detail::follow(app, d);
+        if let Mode::Detail(d) = &mut app.mode {
+            d.scroll = scroll;
+        }
+    }
+}
+
+/// The `http://` and `https://` URLs of the card's title, body and notes, in file order, each
+/// once; a URL ends at white space, a quote or a bracket, without trailing punctuation.
+pub fn card_urls(card: &Card) -> Vec<String> {
+    let notes = card.notes.iter().flat_map(|n| {
+        [&n.doing, &n.next, &n.watch_out]
+            .into_iter()
+            .map(String::as_str)
+            .chain(n.extra.iter().map(String::as_str))
+    });
+    let mut urls: Vec<String> = Vec::new();
+    for text in [card.title.as_str(), &card.body].into_iter().chain(notes) {
+        let mut rest = text;
+        while let Some(at) = ["http://", "https://"]
+            .iter()
+            .filter_map(|p| rest.find(p))
+            .min()
+        {
+            let run = &rest[at..];
+            let end = run
+                .find(|c: char| c.is_whitespace() || "<>\"'`()[]{}".contains(c))
+                .unwrap_or(run.len());
+            let url = run[..end].trim_end_matches(['.', ',', ';', ':', '!', '?']);
+            let host = url.split_once("://").map_or("", |(_, h)| h);
+            if !host.is_empty() && !urls.iter().any(|u| u == url) {
+                urls.push(url.to_string());
+            }
+            rest = &run[end.max(1)..];
+        }
+    }
+    urls
+}
+
+/// A note as `Doing: ..`, `Next: ..` and `Watch out: ..` lines; empty parts are left out and a
+/// part keeps its lines.
+pub fn note_text(note: &Note) -> String {
+    let parts = [
+        ("Doing", &note.doing),
+        ("Next", &note.next),
+        ("Watch out", &note.watch_out),
+    ];
+    let kept = parts.iter().filter(|(_, p)| !p.trim().is_empty());
+    kept.map(|(label, p)| format!("{label}: {p}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// A text field's typing: a character or space without ctrl or alt, or backspace.
 fn type_into(buf: &mut String, press: Option<KeyPress>) {
     match press.map(|p| (p.key, p.ctrl || p.alt)) {
@@ -917,17 +1340,21 @@ pub fn key_press(event: &KeyEvent) -> Option<KeyPress> {
 }
 
 /// Help, Message and ConfigError take any key, so they have no context. The delete
-/// confirmation and the resume menu use the picker's keys.
+/// confirmation, the resume menu and the URL pick list use the picker's keys.
 pub fn context(mode: &Mode) -> Option<KeyContext> {
     match mode {
         Mode::Board => Some(KeyContext::Board),
-        Mode::Detail { .. } => Some(KeyContext::Detail),
+        Mode::Detail(_) => Some(KeyContext::Detail),
         Mode::TemplatePick { .. }
         | Mode::BoardPick { .. }
         | Mode::DeleteConfirm { .. }
         | Mode::ColumnMenu { .. }
-        | Mode::ResumeMenu { .. } => Some(KeyContext::Picker),
-        Mode::TitleInput { .. } | Mode::ColumnName { .. } => Some(KeyContext::TitleInput),
+        | Mode::ResumeMenu { .. }
+        | Mode::UrlPick { .. } => Some(KeyContext::Picker),
+        Mode::TitleInput { .. } | Mode::ColumnName { .. } | Mode::TodoInput { .. } => {
+            Some(KeyContext::TitleInput)
+        }
+        Mode::ParkForm { .. } => Some(KeyContext::ParkForm),
         Mode::Trash { .. } => Some(KeyContext::Trash),
         Mode::Columns { .. } => Some(KeyContext::Columns),
         Mode::Message { .. } | Mode::Help { .. } | Mode::ConfigError(_) => None,

@@ -7,15 +7,15 @@ use brain_swap::core::config;
 use brain_swap::core::model::{CardId, NewNote};
 use brain_swap::core::store::{lock_board, park};
 use brain_swap::tui::Prepared;
-use brain_swap::tui::app::{App, Effect, Input, Mode, Outcome, Selection, update};
+use brain_swap::tui::app::{App, Effect, Input, Mode, Outcome, Section, Selection, update};
 use brain_swap::tui::editor::editor_argv;
 use brain_swap::tui::runtime::Runtime;
 use common::bytes::with_history;
 use common::env::core_env;
 use common::spawn::{Scenario, brain_swap};
 use common::tui::{
-    FakeClock, FakeGuard, FakeLauncher, NOW, TuiFixture, fake_runtime_with, key, no_runner, press,
-    rows, scripted_editor,
+    FakeClock, FakeGuard, FakeLauncher, NOW, TuiFixture, detail, fake_runtime_with, key, no_runner,
+    press, rows, scripted_editor,
 };
 use ratatui::backend::{Backend, TestBackend};
 use std::fs;
@@ -84,13 +84,10 @@ fn edit_title(fx: &TuiFixture) -> (Runtime<TestBackend>, FakeLauncher) {
 
 #[test]
 fn edit_key_emits_edit_for_selected_card() {
-    let mut app = app(&work_example());
+    let fx = work_example();
+    let mut app = app(&fx);
     assert_eq!(press(&mut app, &["e"]), [Effect::Edit(W12)]);
-    app.mode = Mode::Detail {
-        card: W12,
-        note: 1,
-        scroll: 0,
-    };
+    app.mode = detail(&fx, "W-12");
     assert_eq!(press(&mut app, &["e"]), [Effect::Edit(W12)]);
     app.mode = Mode::Board;
     app.sel.card = None;
@@ -196,7 +193,7 @@ fn note_parked_in_process_during_edit_is_kept() {
         doing: "parked mid-edit".into(),
         next: "rerun the migration test".into(),
         watch_out: String::new(),
-        cwd: "/home/smilen/Work/ati.billing".into(),
+        cwd: Some("/home/smilen/Work/ati.billing".into()),
         herdr: None,
         session: None,
     };
@@ -339,7 +336,7 @@ fn ts7_6_failed_merge_keeps_copy() {
         doing: "parked mid-edit".into(),
         next: "rerun the migration test".into(),
         watch_out: String::new(),
-        cwd: "/home/smilen/Work/ati.billing".into(),
+        cwd: Some("/home/smilen/Work/ati.billing".into()),
         herdr: None,
         session: None,
     };
@@ -433,24 +430,18 @@ fn edit_from_detail_returns_to_detail() {
     let launcher = FakeLauncher::new(Some(0), move |copy| fs::write(copy, &e).unwrap());
     let mut rt = runtime(&fx, &launcher);
     rt.dispatch(Input::Key(key("o")));
-    assert!(matches!(
-        rt.app().mode,
-        Mode::Detail {
-            card: W12,
-            note: 1,
-            ..
-        }
-    ));
+    rt.dispatch(Input::Key(key("tab")));
+    let mut want = detail(&fx, "W-12");
+    if let Mode::Detail(d) = &mut want {
+        d.focus = Section::Todo;
+    }
+    assert_eq!(rt.app().mode, want);
     rt.dispatch(Input::Key(key("e")));
+    // The raw file, as on the board: the copy holds every byte of the card.
+    let calls = launcher.calls.borrow();
+    assert_eq!(calls[0].1, text.as_bytes());
     assert_eq!(rt.app().board.card(W12).unwrap().notes.len(), 1);
-    assert!(matches!(
-        rt.app().mode,
-        Mode::Detail {
-            card: W12,
-            note: 0,
-            ..
-        }
-    ));
+    assert_eq!(rt.app().mode, want);
 }
 
 /// Parks on W-12 through the real CLI, the note on a quoted heredoc.

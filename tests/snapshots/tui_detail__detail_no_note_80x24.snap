@@ -1,10 +1,14 @@
 ---
 source: tests/tui_detail.rs
-expression: "rows.join(\"\\n\")"
+expression: "rows(&buf).join(\"\\n\")"
 ---
- W-4 tidy notes (Todo, work)
+ W-4 tidy notes (Todo, no note)
  no note yet
---------------------------------------------------------------------------------
+>-- body -----------------------------------------------------------------------
+--- todo -----------------------------------------------------------------------
+ no todo items
+--- timeline -------------------------------------------------------------------
+ no older notes
 
 
 
@@ -20,8 +24,4 @@ expression: "rows.join(\"\\n\")"
 
 
 
-
-
-
-
- r resume  e edit  d delete  q back  k newer  j older  ctrl+d down       ? help
+ r resume  p park  tab section  space toggle  a add  e edit  m move      ? help

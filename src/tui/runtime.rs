@@ -20,14 +20,18 @@ use super::app::{App, Effect, Input, Mode, Outcome, update};
 use super::editor::{Launcher, edit_card};
 use super::view_frame;
 use crate::adapters::claude::resume_command;
-use crate::adapters::herdr::{BUDGET, Budget, FocusError, PaneStatus, focus, locate, start};
-use crate::adapters::runner::Runner;
+use crate::adapters::herdr::{
+    BUDGET, Budget, FocusError, PaneStatus, focus, live_sessions, locate, start,
+};
+use crate::adapters::runner::{Clipboard, Opener, Runner};
 use crate::core::board;
 use crate::core::env::Env;
+use crate::core::error::Result;
 use crate::core::log;
-use crate::core::model::{Card, CardId};
+use crate::core::model::{Card, CardId, NewNote};
 use crate::core::store::{
-    CreateRequest, create, edit_columns, move_card, restore_card, trash_card,
+    CreateRequest, add_todo, create, edit_columns, move_card, park, restore_card, toggle_todo,
+    trash_card,
 };
 use crate::core::template::{Template, find};
 use crate::core::time::{Stamp, whole_second};
@@ -91,6 +95,8 @@ pub struct Parts {
     pub clock: Box<dyn Clock>,
     pub launcher: Box<dyn Launcher>,
     pub runner: Box<dyn Runner>,
+    pub opener: Box<dyn Opener>,
+    pub clipboard: Box<dyn Clipboard>,
 }
 
 /// The resume key on `card.notes[note]`: outside herdr, or for a note without a pane or a
@@ -187,6 +193,9 @@ impl<B: Backend> Runtime<B> {
     }
 
     pub fn draw(&mut self) -> io::Result<()> {
+        if let Ok(size) = self.terminal.size() {
+            self.app.size = (size.width, size.height);
+        }
         let app = &self.app;
         self.terminal
             .draw(|f| view_frame::draw(f, app))
@@ -336,6 +345,52 @@ impl<B: Backend> Runtime<B> {
                         return Some(code);
                     }
                 }
+                // One frame first, so detail shows while herdr answers; no herdr call outside it.
+                Effect::LoadLive => {
+                    let _ = self.draw();
+                    if self.env.herdr_active() {
+                        let live = live_sessions(&Budget::new(&*self.parts.runner, BUDGET));
+                        self.dispatch(Input::Live(live));
+                    }
+                }
+                Effect::Toggle(id, index, text) => {
+                    let b = &self.app.board;
+                    let done = toggle_todo(&self.env, b, id, index, &text);
+                    self.after_write(done, Outcome::Edited(id));
+                }
+                Effect::AddTodo(id, text) => {
+                    let done = add_todo(&self.env, &self.app.board, id, &text);
+                    self.after_write(done, Outcome::Edited(id));
+                }
+                // Stamped now, with the draft's place, never the TUI's own.
+                Effect::Park(id, draft) => {
+                    let [doing, next, watch_out] = draft.parts;
+                    let note = NewNote {
+                        at: self.env.now.clone(),
+                        auto: draft.auto,
+                        doing,
+                        next,
+                        watch_out,
+                        cwd: draft.place.cwd,
+                        herdr: draft.place.herdr,
+                        session: draft.place.session,
+                    };
+                    let done = park(&self.env, &self.app.board, id, &note);
+                    self.after_write(done, Outcome::Parked(id));
+                }
+                Effect::OpenUrl(url) => {
+                    if let Err(e) = self.parts.opener.open(&url) {
+                        let outcome = Outcome::Failed(format!("open {url}: {e}"));
+                        self.dispatch(Input::Done(outcome));
+                    }
+                }
+                Effect::Copy(text) => {
+                    let outcome = match self.parts.clipboard.copy(&text) {
+                        true => Outcome::Copied,
+                        false => Outcome::NoClipboard,
+                    };
+                    self.dispatch(Input::Done(outcome));
+                }
                 // Runs in the pane the create answer names, never the board's own.
                 Effect::ResumeIn(id, note, target) => {
                     let _ = self.draw();
@@ -359,6 +414,22 @@ impl<B: Backend> Runtime<B> {
             }
         }
         None
+    }
+
+    /// After a card write: reloads the board, then `Done(ok)`; a failed load keeps the board, a
+    /// failed write is the status line.
+    fn after_write<T>(&mut self, done: Result<T>, ok: Outcome) {
+        let outcome = match done {
+            Ok(_) => {
+                let b = &self.app.board;
+                if let Ok(new) = board::load(&b.name, &b.path, &self.env) {
+                    self.dispatch(Input::Reloaded(new));
+                }
+                ok
+            }
+            Err(e) => Outcome::Failed(e.to_string()),
+        };
+        self.dispatch(Input::Done(outcome));
     }
 
     /// Reads the board's trash into `App::trash`; a failure is a status line.

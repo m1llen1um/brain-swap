@@ -52,7 +52,7 @@ fn note(doing: &str) -> NewNote {
         doing: doing.into(),
         next: "rerun the migration test".into(),
         watch_out: String::new(),
-        cwd: "/home/smilen/Work/ati.billing".into(),
+        cwd: Some("/home/smilen/Work/ati.billing".into()),
         herdr: None,
         session: None,
     }

@@ -1,0 +1,9 @@
+---
+source: tests/tui_park_form.rs
+expression: "rows(&buf).join(\"\\n\")"
+---
+ park a note on W-15 park from detail
+ Doing:      two runs done
+             third run pending
+>Next:       b
+ Watch out:

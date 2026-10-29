@@ -437,6 +437,95 @@ pub fn restore_card(env: &Env, board: &Board, id: CardId, column: &str) -> Resul
     Ok(card_file::parse(id, &target, &a.bytes, &board.meta.columns[0], &env.tz).card)
 }
 
+// Todo items.
+
+/// The todo items of card bytes `b`, each as its box state and text.
+fn todo_items(b: &[u8]) -> Vec<(bool, String)> {
+    let id = CardId {
+        letter: 'X',
+        number: 1,
+    };
+    let card = card_file::parse(id, Path::new(""), b, "", &TimeZone::UTC).card;
+    let items = card_file::todos(&card.body).into_iter();
+    items.map(|t| (t.done, t.text)).collect()
+}
+
+/// The verify step for a toggle: `after` differs from `before` in one byte, which flips item
+/// `index` and leaves every other item as it was.
+pub fn verify_toggle(before: &[u8], after: &[u8], index: usize) -> bool {
+    let differ = before.iter().zip(after).filter(|(x, y)| x != y).count();
+    let mut want = todo_items(before);
+    if let Some(item) = want.get_mut(index) {
+        item.0 = !item.0;
+    }
+    before.len() == after.len() && differ == 1 && todo_items(after) == want
+}
+
+/// The verify step for an added item: `after` equals `before` outside `inserted` and holds one
+/// more item, open and reading `text`, after the others.
+pub fn verify_add(before: &[u8], after: &[u8], inserted: Range<usize>, text: &str) -> bool {
+    let mut want = todo_items(before);
+    want.push((false, text.trim().to_string()));
+    spliced(before, after, inserted) && todo_items(after) == want
+}
+
+/// Applies `change` to card `id` as read inside the lock and records `edited` in the same write;
+/// `verify` checks the changed bytes against the bytes read.
+fn change_card(
+    env: &Env,
+    board: &Board,
+    id: CardId,
+    failpoint: &str,
+    change: &dyn Fn(&str, &[u8]) -> Result<card_file::Appended>,
+    verify: &dyn Fn(&[u8], &card_file::Appended) -> bool,
+) -> Result<Card> {
+    let lock = lock_board(env, &board.path)?;
+    let name = id.file_name();
+    let path = board.path.join(&name);
+    let before = match fs::read(&path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            return Err(Error::NotFound(format!("{id} not found")));
+        }
+        r => r.map_err(io)?,
+    };
+    let changed = change(&name, &before)?;
+    let line = card_file::history_line(&env.now, &Event::Edited);
+    let a = card_file::append_history(&name, &changed.bytes, &line)?;
+    let check = |after: &[u8]| {
+        verify(&before, &changed) && spliced(&changed.bytes, after, a.inserted.clone())
+    };
+    write_atomic(env, &path, &a.bytes, &check, Some(failpoint))?;
+    drop(lock);
+    cleanup(env, &board.path);
+    Ok(card_file::parse(id, &path, &a.bytes, &board.meta.columns[0], &env.tz).card)
+}
+
+/// Flips the box of todo item `index` of card `id`, which must still read `text`, and records
+/// `edited`.
+pub fn toggle_todo(env: &Env, board: &Board, id: CardId, index: usize, text: &str) -> Result<Card> {
+    let change = |name: &str, b: &[u8]| {
+        Ok(card_file::Appended {
+            bytes: card_file::toggle_todo(name, b, index, text)?,
+            inserted: 0..0,
+            warnings: Vec::new(),
+        })
+    };
+    let verify = |b: &[u8], a: &card_file::Appended| verify_toggle(b, &a.bytes, index);
+    change_card(env, board, id, "toggle:after_tmp", &change, &verify)
+}
+
+/// Adds the open todo item `text` to card `id` after its last item, or under a new `## Todo`
+/// heading, and records `edited`.
+pub fn add_todo(env: &Env, board: &Board, id: CardId, text: &str) -> Result<Card> {
+    if text.trim().is_empty() {
+        return Err(Error::InvalidInput("empty todo item".to_string()));
+    }
+    let change = |name: &str, b: &[u8]| card_file::add_todo(name, b, text);
+    let verify =
+        |b: &[u8], a: &card_file::Appended| verify_add(b, &a.bytes, a.inserted.clone(), text);
+    change_card(env, board, id, "todo:after_tmp", &change, &verify)
+}
+
 // Park.
 
 /// A parked card re-read from the written bytes, and the splice warnings.

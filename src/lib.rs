@@ -163,6 +163,8 @@ pub mod tui {
             clock: Box::new(SystemClock { tz: env.tz.clone() }),
             launcher: Box::new(editor::ProcessLauncher),
             runner: Box::new(crate::adapters::runner::ProcessRunner::new(&env)),
+            opener: Box::new(crate::adapters::runner::ProcessOpener::default()),
+            clipboard: Box::new(crate::adapters::runner::ProcessClipboard::default()),
         };
         Runtime::new(env, prepared, terminal, parts).run()
     }

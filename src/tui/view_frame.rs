@@ -44,7 +44,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
     }
     match &app.mode {
         Mode::Board => view_board::draw(frame, screen, app),
-        Mode::Detail { .. } => view_detail::draw(frame, screen, app),
+        Mode::Detail(_) => view_detail::draw(frame, screen, app),
+        Mode::TodoInput { .. } => view_detail::draw_todo(frame, screen, app),
+        Mode::ParkForm { .. } => view_detail::draw_park(frame, screen, app),
+        Mode::UrlPick { .. } => view_pick::draw_urls(frame, screen, app),
         Mode::TemplatePick { .. } => view_pick::draw_templates(frame, screen, app),
         Mode::BoardPick { .. } => view_pick::draw_boards(frame, screen, app),
         Mode::TitleInput { .. } => view_pick::draw_title(frame, screen, app),

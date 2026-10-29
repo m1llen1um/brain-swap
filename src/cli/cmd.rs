@@ -353,7 +353,7 @@ pub fn run(env: &mut Env, cli: Cli) -> i32 {
                     doing: n.doing,
                     next: n.next,
                     watch_out: n.watch_out,
-                    cwd: env.cwd.clone(),
+                    cwd: Some(env.cwd.clone()),
                     herdr: herdr::capture(env, &runner),
                     session: session.clone(),
                 };

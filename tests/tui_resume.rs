@@ -8,12 +8,12 @@ use brain_swap::core::config::load;
 use brain_swap::core::env::Env;
 use brain_swap::core::keys::KeyMap;
 use brain_swap::core::model::CardId;
-use brain_swap::tui::app::{App, Effect, Input, Mode, Outcome, Selection, update};
+use brain_swap::tui::app::{App, Effect, Input, Mode, Outcome, Section, Selection, update};
 use brain_swap::tui::runtime::{Runtime, run_resume};
 use brain_swap::tui::{Prepared, TuiStart, prepare};
 use common::tui::{
-    Ev, FakeEvents, FakeGuard, NoLauncher, TuiFixture, assert_no_colour, fake_runtime_with, key,
-    press, render, rows,
+    Ev, FakeEvents, FakeGuard, NoLauncher, TuiFixture, assert_no_colour, detail, fake_runtime_with,
+    key, press, render, rows,
 };
 use ratatui::backend::TestBackend;
 use std::fs;
@@ -100,10 +100,14 @@ fn board_r_without_a_placed_note_shows_no_note_yet() {
 }
 
 #[test]
-fn detail_r_targets_the_shown_note() {
+fn detail_r_targets_the_selected_timeline_note_when_the_timeline_has_focus() {
     let mut app = board_on(&work(), 1, 12);
-    press(&mut app, &["o", "j"]);
+    press(&mut app, &["o", "tab", "tab"]);
     assert_eq!(press(&mut app, &["r"]), [Effect::Resume(id(12), 0)]);
+    press(&mut app, &["z"]);
+    assert_eq!(press(&mut app, &["r"]), [Effect::Resume(id(12), 1)]);
+    press(&mut app, &["z", "tab"]);
+    assert_eq!(press(&mut app, &["r"]), [Effect::Resume(id(12), 1)]);
 }
 
 #[test]
@@ -144,16 +148,10 @@ fn board_r_without_a_selected_card_does_nothing() {
 
 #[test]
 fn enter_on_board_opens_the_card() {
-    let mut app = board_on(&work(), 1, 12);
-    assert!(press(&mut app, &["enter"]).is_empty());
-    assert_eq!(
-        app.mode,
-        Mode::Detail {
-            card: id(12),
-            note: 1,
-            scroll: 0
-        }
-    );
+    let fx = work();
+    let mut app = board_on(&fx, 1, 12);
+    assert_eq!(press(&mut app, &["enter"]), [Effect::LoadLive]);
+    assert_eq!(app.mode, detail(&fx, "W-12"));
 }
 
 #[test]
@@ -261,9 +259,9 @@ fn ts7_7_message_without_cwd_has_one_line() {
 #[test]
 fn ts7_7_outcome_in_detail_returns_to_detail() {
     let mut app = board_on(&work(), 1, 12);
-    press(&mut app, &["o", "j"]);
+    press(&mut app, &["o", "tab", "tab"]);
     let detail = app.mode.clone();
-    assert!(matches!(detail, Mode::Detail { note: 0, .. }));
+    assert!(matches!(&detail, Mode::Detail(d) if d.focus == Section::Timeline));
     update(
         &mut app,
         not_jumped(PaneStatus::NotResponding, Some(BILLING)),
@@ -376,11 +374,7 @@ fn cancel_in_the_menu_creates_nothing() {
 fn menu_leaves_when_its_card_is_gone() {
     let fx = work();
     let mut app = board_on(&fx, 1, 12);
-    let detail = Mode::Detail {
-        card: id(12),
-        note: 1,
-        scroll: 0,
-    };
+    let detail = detail(&fx, "W-12");
     fs::remove_file(fx.board_dir.join("W-12.md")).unwrap();
     for back in [Mode::Board, detail] {
         app.mode = menu(12, 1, None, back);
@@ -875,10 +869,18 @@ fn detail_resume_of_an_older_note_resumes_that_note_session() {
     let fx = work();
     w15_in(&fx, &fx.home);
     let (mut rt, guard, events) = recording(&fx, 15, true, dead(&fx.home));
-    events.push(["o", "j", "r", "j", "enter"].map(Ev::Key));
+    events.push(["o", "tab", "tab", "r", "j", "enter"].map(Ev::Key));
     assert_eq!(rt.run(), 0);
     let log = guard.0.borrow();
-    assert_eq!(log[1], "pane get w4V:p8");
+    // Opening detail probes herdr once for the markers, then `r` locates the older note.
+    let probe = [
+        "workspace list",
+        "pane list --workspace w7E",
+        "pane list --workspace w7H",
+        "pane list --workspace w7M",
+    ];
+    assert_eq!(log[1..5], probe);
+    assert_eq!(log[5], "pane get w4V:p8");
     let run = format!("pane run w7P:p3 claude --resume {OLDER}");
     assert!(log.contains(&run.as_str()), "{log:?}");
 }

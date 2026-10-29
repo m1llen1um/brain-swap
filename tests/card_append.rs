@@ -27,7 +27,7 @@ fn note() -> NewNote {
         doing: "switched InvoiceRepository to v13, unit tests green".into(),
         next: "rerun the migration test against the staging copy".into(),
         watch_out: "v13 needs a 10 s timeout entry, the default is 2 s".into(),
-        cwd: "/home/smilen/Work/ati.billing".into(),
+        cwd: Some("/home/smilen/Work/ati.billing".into()),
         herdr: Some(HerdrPlace {
             pane: "w4V:p9".into(),
             tab: Some("w4V:t1".into()),
@@ -80,7 +80,7 @@ fn written_note_parses_back() {
     assert_eq!(
         last.place,
         Place {
-            cwd: Some(n.cwd),
+            cwd: n.cwd,
             herdr: n.herdr,
             session: n.session
         }
@@ -115,7 +115,7 @@ fn ts4_4_multiline_part_uses_two_space_continuation() {
 fn ts4_4_place_values_with_space_quote_backslash_are_quoted() {
     let cwd = PathBuf::from(r#"/a b/"c"\d"#);
     let n = NewNote {
-        cwd: cwd.clone(),
+        cwd: Some(cwd.clone()),
         ..note()
     };
     let (b, _) = render_note(&n, "\n");
@@ -137,6 +137,35 @@ fn ts4_4_place_value_with_comment_end_is_dropped() {
     assert_eq!(
         warnings,
         vec!["place session contains '-->', dropped".to_string()]
+    );
+}
+
+#[test]
+fn note_without_a_place_has_no_where_line() {
+    let n = NewNote {
+        cwd: None,
+        herdr: None,
+        session: None,
+        ..note()
+    };
+    let (b, _) = render_note(&n, "\n");
+    assert!(!b.contains("where"), "{b}");
+    assert!(b.ends_with("- Watch out: v13 needs a 10 s timeout entry, the default is 2 s\n"));
+    let a = append_note("w11_4_9.md", &fixture("w11_4_9.md"), &n).unwrap();
+    assert_eq!(card(&a.bytes).notes[0].place, Place::default());
+}
+
+#[test]
+fn note_with_a_session_but_no_folder_keeps_its_where_line() {
+    let n = NewNote {
+        cwd: None,
+        herdr: None,
+        ..note()
+    };
+    let (b, _) = render_note(&n, "\n");
+    assert!(
+        b.ends_with("<!-- where: session=55583127-a22a-49bc-a803-e777c377a595 -->\n"),
+        "{b}"
     );
 }
 

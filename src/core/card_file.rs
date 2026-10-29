@@ -121,26 +121,31 @@ pub fn render_note(note: &NewNote, eol: &str) -> (String, Vec<String>) {
     }
     let h = note.herdr.as_ref();
     let pairs = [
-        ("cwd", Some(note.cwd.to_string_lossy().into_owned())),
+        (
+            "cwd",
+            note.cwd.as_ref().map(|c| c.to_string_lossy().into_owned()),
+        ),
         ("pane", h.map(|h| h.pane.clone())),
         ("tab", h.and_then(|h| h.tab.clone())),
         ("workspace", h.and_then(|h| h.workspace.clone())),
         ("session", note.session.clone()),
     ];
-    let mut warnings = Vec::new();
-    out += "\n<!-- where:";
+    let (mut warnings, mut place) = (Vec::new(), String::new());
     for (k, v) in pairs {
         let Some(v) = v else { continue };
         if v.contains("-->") {
             warnings.push(format!("place {k} contains '-->', dropped"));
         } else if v.contains([' ', '"', '\\']) {
             let v = v.replace('\\', "\\\\").replace('"', "\\\"");
-            out += &format!(" {k}=\"{v}\"");
+            place += &format!(" {k}=\"{v}\"");
         } else {
-            out += &format!(" {k}={v}");
+            place += &format!(" {k}={v}");
         }
     }
-    out += " -->\n";
+    out += &match place.is_empty() {
+        true => "\n".to_string(),
+        false => format!("\n<!-- where:{place} -->\n"),
+    };
     (out.replace('\n', eol), warnings)
 }
 
@@ -231,6 +236,111 @@ pub fn append_note(
     let mut a = append_raw(name, bytes, &block)?;
     a.warnings = warnings;
     Ok(a)
+}
+
+/// One todo item: a `- [ ]` or `- [x]` line outside code fences, indented or not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Todo {
+    /// Its line without the line end.
+    pub line: Range<usize>,
+    pub done: bool,
+    /// The text after the box.
+    pub text: String,
+}
+
+/// The todo items of `body`, in order, with ranges into it.
+pub fn todos(body: &str) -> Vec<Todo> {
+    let (mut out, mut fence, mut at) = (Vec::new(), None, 0);
+    for raw in body.split_inclusive('\n') {
+        let (from, line) = (at, raw.trim_end());
+        at += raw.len();
+        if let Some(f) = fence {
+            if line.starts_with(f) {
+                fence = None;
+            }
+            continue;
+        }
+        fence = ["```", "~~~"].into_iter().find(|f| line.starts_with(f));
+        let item = line.trim_start_matches([' ', '\t']);
+        let Some((done, rest)) = [(false, "- [ ]"), (true, "- [x]")]
+            .into_iter()
+            .find_map(|(d, b)| Some((d, item.strip_prefix(b)?)))
+        else {
+            continue;
+        };
+        if rest.is_empty() || rest.starts_with(' ') {
+            out.push(Todo {
+                line: from..from + line.len(),
+                done,
+                text: rest.trim().to_string(),
+            });
+        }
+    }
+    out
+}
+
+/// The todo items of a card file's text, with ranges into it.
+fn file_todos(text: &str) -> Vec<Todo> {
+    let body = layout(text).body;
+    let mut items = todos(&text[body.clone()]);
+    for t in &mut items {
+        t.line = t.line.start + body.start..t.line.end + body.start;
+    }
+    items
+}
+
+/// Flips the box of todo item `index`, which must still read `text`, by a one-byte splice.
+pub fn toggle_todo(
+    name: &str,
+    bytes: &[u8],
+    index: usize,
+    text: &str,
+) -> crate::core::error::Result<Vec<u8>> {
+    check_writable(name, bytes)?;
+    let items = file_todos(std::str::from_utf8(bytes).unwrap_or_default());
+    let item = items
+        .get(index)
+        .filter(|t| t.text == text)
+        .ok_or_else(|| Error::InvalidInput(format!("{name}: todo item changed, try again")))?;
+    // The mark sits after the indent and `- [`.
+    let at = bytes[item.line.clone()]
+        .iter()
+        .position(|&b| b == b'[')
+        .map_or(item.line.start, |i| item.line.start + i + 1);
+    let mut out = bytes.to_vec();
+    out[at] = if item.done { b' ' } else { b'x' };
+    Ok(out)
+}
+
+/// Inserts `- [ ] <text>` on the line after the last todo item; with none, under a new
+/// `## Todo` heading after the body's last non-blank line.
+pub fn add_todo(name: &str, bytes: &[u8], text: &str) -> crate::core::error::Result<Appended> {
+    check_writable(name, bytes)?;
+    let all = std::str::from_utf8(bytes).unwrap_or_default();
+    let eol = line_ending(bytes);
+    let item = format!("- [ ] {}{eol}", text.trim());
+    let (at, mut add) = match file_todos(all).last() {
+        Some(t) => {
+            let end = all[t.line.end..]
+                .find('\n')
+                .map_or(all.len(), |i| t.line.end + i + 1);
+            (end, item)
+        }
+        None => (
+            after_last_line(all, layout(all).body),
+            format!("{eol}## Todo{eol}{eol}{item}"),
+        ),
+    };
+    if !all[..at].is_empty() && !all[..at].ends_with('\n') {
+        add = format!("{eol}{add}");
+    }
+    let mut out = bytes.to_vec();
+    out.splice(at..at, add.bytes());
+    Ok(Appended {
+        bytes: out,
+        inserted: at..at + add.len(),
+        warnings: Vec::new(),
+    })
 }
 
 /// Sets the card's column by a one-line frontmatter splice.

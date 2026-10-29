@@ -136,8 +136,12 @@ pub fn list_panes(v: &Value) -> Vec<PaneJson<'_>> {
     all.into_iter().flatten().map(PaneJson::new).collect()
 }
 
-/// The moved search: the first listed pane running `session`; `Err` holds the status otherwise.
-fn find_session(session: &str, runner: &dyn Runner) -> Result<LivePane, PaneStatus> {
+/// Each listed pane with an ID of each workspace, in listed order, with its workspace, until
+/// `visit` returns true; `Err` holds the status of a failed call.
+fn walk_panes(
+    runner: &dyn Runner,
+    visit: &mut dyn FnMut(&PaneJson, &str) -> bool,
+) -> Result<(), PaneStatus> {
     let list = |args: &[&str]| match runner.run(args, CALL_TIMEOUT).outcome {
         RunOutcome::Exited {
             code: Some(0),
@@ -149,20 +153,44 @@ fn find_session(session: &str, runner: &dyn Runner) -> Result<LivePane, PaneStat
     };
     for ws in workspace_ids(&list(&["workspace", "list"])?) {
         let v = list(&["pane", "list", "--workspace", &ws])?;
-        let panes = list_panes(&v);
-        let found = panes
+        if list_panes(&v)
             .iter()
-            .find(|p| p.id().is_some() && p.session() == Some(session));
-        if let Some(p) = found {
-            return Ok(LivePane {
+            .any(|p| p.id().is_some() && visit(p, &ws))
+        {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// The moved search: the first listed pane running `session`; `Err` holds the status otherwise.
+fn find_session(session: &str, runner: &dyn Runner) -> Result<LivePane, PaneStatus> {
+    let mut found = None;
+    walk_panes(runner, &mut |p, ws| {
+        let hit = p.session() == Some(session);
+        if hit {
+            found = Some(LivePane {
                 pane: p.id().unwrap_or_default().into(),
                 tab: p.tab().unwrap_or_default().into(),
-                workspace: p.workspace().unwrap_or(&ws).into(),
+                workspace: p.workspace().unwrap_or(ws).into(),
                 agent: p.has_agent(),
             });
         }
-    }
-    Err(PaneStatus::Closed)
+        hit
+    })?;
+    found.ok_or(PaneStatus::Closed)
+}
+
+/// The session every listed pane reports, as the moved search reads them: a session is live
+/// when it is in the list. `None` when herdr does not answer.
+pub fn live_sessions(runner: &dyn Runner) -> Option<Vec<String>> {
+    let mut all = Vec::new();
+    walk_panes(runner, &mut |p, _| {
+        all.extend(p.session().map(String::from));
+        false
+    })
+    .ok()?;
+    Some(all)
 }
 
 /// `error.code` of herdr's JSON stderr, else `None`.

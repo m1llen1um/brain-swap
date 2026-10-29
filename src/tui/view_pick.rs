@@ -1,4 +1,4 @@
-//! The template, board and column pickers and the resume menu.
+//! The template, board and column pickers, the resume menu and the URL pick list.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -83,6 +83,10 @@ pub fn draw_columns(frame: &mut Frame, area: Rect, app: &App) {
             let (title, column) = card.map_or(("", ""), |c| (&c.title, &c.column));
             format!(" move {id} {title} from {column} to:")
         }
+        MenuPurpose::Move(id) => {
+            let title = card.map_or("", |c| c.title.as_str());
+            format!(" move {id} {title} to:")
+        }
     };
     let mut lines = vec![Line::from(head)];
     for (i, name) in app.board.meta.columns.iter().enumerate() {
@@ -111,6 +115,27 @@ pub fn draw_resume(frame: &mut Frame, area: Rect, app: &App) {
             (' ', Style::default())
         };
         lines.push(Line::styled(format!("{mark}{name}"), style));
+    }
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// ` open a URL of <ID> <title>:`, then one row per URL; the selected row starts `>`, reversed.
+pub fn draw_urls(frame: &mut Frame, area: Rect, app: &App) {
+    let Mode::UrlPick {
+        card, urls, sel, ..
+    } = &app.mode
+    else {
+        return;
+    };
+    let title = app.board.card(*card).map_or("", |c| c.title.as_str());
+    let mut lines = vec![Line::from(format!(" open a URL of {card} {title}:"))];
+    for (i, url) in urls.iter().enumerate() {
+        let (mark, style) = if i == *sel {
+            ('>', Style::default().add_modifier(Modifier::REVERSED))
+        } else {
+            (' ', Style::default())
+        };
+        lines.push(Line::styled(format!("{mark}{url}"), style));
     }
     frame.render_widget(Paragraph::new(lines), area);
 }

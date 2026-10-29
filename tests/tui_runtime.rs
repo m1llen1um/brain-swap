@@ -66,3 +66,10 @@ fn ts7_1_screen_redrawn_after_input() {
     let rows = common::tui::rows(rt.terminal.backend().buffer());
     assert_eq!(rows[23], " x");
 }
+
+#[test]
+fn draw_records_the_terminal_size_for_card_detail_scrolling() {
+    let (mut rt, _guard, _events) = work_example().runtime(120, 40);
+    rt.draw().unwrap();
+    assert_eq!(rt.app().size, (120, 40));
+}

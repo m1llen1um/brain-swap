@@ -8,7 +8,7 @@ use brain_swap::core::model::CardId;
 use brain_swap::core::store::trash_card;
 use brain_swap::tui::app::{App, Effect, Input, MenuPurpose, Mode, Selection, update};
 use common::bytes::with_history;
-use common::tui::{TuiFixture, assert_no_colour, key, press, render, rows};
+use common::tui::{TuiFixture, assert_no_colour, detail, key, press, render, rows};
 use std::fs;
 use std::time::{Duration, SystemTime};
 
@@ -34,11 +34,7 @@ fn confirm(card: &str, back: Mode) -> Mode {
 }
 
 fn w12_detail() -> Mode {
-    Mode::Detail {
-        card: id("W-12"),
-        note: 1,
-        scroll: 0,
-    }
+    detail(&TuiFixture::new(Some("work_example")), "W-12")
 }
 
 /// Trashes `cards` in order through the store, the first one trashed longest ago.

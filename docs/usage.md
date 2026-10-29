@@ -162,7 +162,7 @@ Run `brain-swap` with no arguments. Default keys:
 
 | Key | Board | Card detail |
 |-----|-------|-------------|
-| `h` `j` `k` `l` or arrows | move the selection | `k` newer note, `j` older note |
+| `h` `j` `k` `l` or arrows | move the selection | `j` `k` move within the focused section |
 | `H` `L` | move the card one column left or right | |
 | `o` `enter` | open the card | |
 | `r` | jump to the card's session, or resume it | the same for the note shown |
@@ -172,11 +172,37 @@ Run `brain-swap` with no arguments. Default keys:
 | `t` | open the trash | |
 | `c` | edit the board's columns | |
 | `b` | switch board | |
-| `ctrl+d` `ctrl+u` | | scroll |
+| `tab` | | focus the next section |
+| `z` | | collapse or expand the focused section |
+| `m` | | move the card to a column |
+| `space` | | tick or untick the selected todo item |
+| `a` | | add a todo item |
+| `p` | | park a note |
+| `P` | | promote the note shown to the latest note |
+| `u` | | open a URL of the card |
+| `y` `Y` | | copy the note shown, copy the card ID |
+| `ctrl+d` `ctrl+u` | | scroll the view |
 | `?` | the keys of the board | the keys of card detail |
 | `q` `esc` | quit | back to the board |
 
 `?` works in the board, card detail, the trash and the column editor. It lists the keys of the view you are in: each key, what it does and its config name for rebinding, then any warnings. A row at the bottom of each view shows its keys with a word each, the most used first and as many as fit the width, and `? help` at the right; `hint_line = false` hides it (see [Configuration](#configuration)).
+
+### Card detail
+
+`o` or `enter` on the board opens the card. From the top it shows the card's ID, title, column and the age of its latest note, then the latest note, then three sections: the card's body, its todo list and the timeline of the older notes, newest first. Nothing is edited in place: `e` opens the card file in your editor, as on the board, and `enter` does nothing.
+
+`tab` moves the focus from the body to the todo list to the timeline and back; the focused section's heading starts with `>`. `j` `k` move within it: the body scrolls a line, the todo list moves its selection, the timeline selects an older or a newer note. `z` collapses the focused section to its heading, or expands it again. `ctrl+d` `ctrl+u` scroll the whole view. Card detail always opens on the body, with every section expanded.
+
+Inside herdr, a note with a session is marked `live` when a herdr pane runs that session, and `dead` when none does. herdr is asked once, when card detail opens. Outside herdr, or when herdr does not answer, there is no mark.
+
+The note shown is the selected note of the timeline while the timeline has focus, and the latest note otherwise. `r` acts on it (see [Resuming a session](#resuming-a-session)), `y` copies it, and `P` (promote) appends a copy of it, with its place and its `auto` mark, as the new latest note, so that `/bs-back` and `r` use it.
+
+- `m` opens a menu of the board's columns, starting on the card's own, marked `(current)`. Pick a column with `j` `k` and `enter` to move the card there; card detail stays open. `esc`, or picking the current column, changes nothing. `H` `L` do not move the card in card detail.
+- The todo list holds every `- [ ]` and `- [x]` line of the body, indented or not, outside code blocks. `space` ticks or unticks the selected item and saves the card. `a` asks for a new item from any section: type it and press `enter`, or `esc` to cancel. The item goes on the line after the last todo item; with none, under a new `## Todo` heading at the end of the body. Both record `edited` in the card's history.
+- `p` opens the park form: Doing, Next and Watch out, filled in from the latest note. `tab` moves between the parts, typing adds at the end of the focused part and `backspace` removes its last character. `enter` appends the note, as `/bs-park` does, with the place of the latest note (its folder, pane and session), not the place of the board; `esc` cancels. The note stays `auto` when the latest note was `auto` and you kept one of its parts unchanged.
+- `u` opens the card's URL, any `http://` or `https://` address in its title, body or notes, with `xdg-open` (`open` on macOS). With several URLs it shows a list to pick from; with none it says `no URL in this card`.
+- `y` copies the note shown as `Doing:`, `Next:` and `Watch out:` lines, `Y` copies the card ID. The clipboard is reached through `wl-copy`, `xclip` or `pbcopy`, the first one found; with none it says that no clipboard tool was found.
+- `d` deletes the card after asking, as on the board.
 
 ### Resuming a session
 

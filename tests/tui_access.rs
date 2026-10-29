@@ -62,7 +62,7 @@ fn config_error() -> App {
 #[test]
 fn every_action_has_a_default_key() {
     let keys = KeyMap::defaults();
-    assert_eq!(Action::all().count(), 23);
+    assert_eq!(Action::all().count(), 32);
     for a in Action::all() {
         assert!(!keys.keys(a).is_empty(), "{}", a.config_name());
     }

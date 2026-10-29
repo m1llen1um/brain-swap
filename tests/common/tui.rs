@@ -2,13 +2,14 @@
 
 use super::env::core_env;
 use super::spawn::Scenario;
-use brain_swap::adapters::runner::{FakeRunner, Runner};
+use brain_swap::adapters::runner::{Clipboard, FakeRunner, Opener, Runner};
 use brain_swap::core::board::load;
 use brain_swap::core::env::Env;
 use brain_swap::core::keys::{Key, KeyMap, parse_binding};
 use brain_swap::core::model::Board;
+use brain_swap::core::model::CardId;
 use brain_swap::core::time::Stamp;
-use brain_swap::tui::app::{App, Effect, Input, update};
+use brain_swap::tui::app::{App, Detail, Effect, Input, Mode, update};
 use brain_swap::tui::editor::{Launcher, ProcessLauncher};
 use brain_swap::tui::runtime::{Clock, Events, Parts, Runtime, TerminalGuard};
 use brain_swap::tui::view_frame::draw;
@@ -128,6 +129,14 @@ impl TuiFixture {
     }
 }
 
+/// Card detail of card `id` of the fixture's board, as it opens.
+pub fn detail(fx: &TuiFixture, id: &str) -> Mode {
+    let board = fx.board();
+    Mode::Detail(Detail::open(
+        board.card(CardId::parse(id).unwrap()).unwrap(),
+    ))
+}
+
 /// Replaces `from` with `to` in the fixture's config file.
 pub fn edit_config(fx: &TuiFixture, from: &str, to: &str) {
     let path = fx.env.config_file();
@@ -192,6 +201,31 @@ pub fn fake_runtime_with(
     guard: FakeGuard,
     runner: Box<dyn Runner>,
 ) -> (Runtime<TestBackend>, FakeGuard, FakeEvents) {
+    let desk = Desk {
+        opener: FakeOpener::default(),
+        clipboard: FakeClipboard::default(),
+    };
+    fake_runtime_desk(env, prepared, width, height, launcher, guard, runner, desk)
+}
+
+/// The URL opener and the clipboard a fake runtime gets.
+pub struct Desk {
+    pub opener: FakeOpener,
+    pub clipboard: FakeClipboard,
+}
+
+/// Like `fake_runtime_with`, with `desk` as the URL opener and the clipboard.
+#[allow(clippy::too_many_arguments)]
+pub fn fake_runtime_desk(
+    env: &Env,
+    prepared: Prepared,
+    width: u16,
+    height: u16,
+    launcher: Box<dyn Launcher>,
+    guard: FakeGuard,
+    runner: Box<dyn Runner>,
+    desk: Desk,
+) -> (Runtime<TestBackend>, FakeGuard, FakeEvents) {
     let clock = FakeClock(Rc::new(RefCell::new(env.now.clone())));
     let events = FakeEvents {
         queue: Rc::default(),
@@ -204,6 +238,8 @@ pub fn fake_runtime_with(
         clock: Box::new(clock),
         launcher,
         runner,
+        opener: Box::new(desk.opener),
+        clipboard: Box::new(desk.clipboard),
     };
     let terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     (
@@ -269,6 +305,33 @@ impl Launcher for FakeLauncher {
             Some(c) => Ok(ExitStatus::from_raw(c << 8)),
             None => Err(io::ErrorKind::NotFound.into()),
         }
+    }
+}
+
+/// Records each URL opened.
+#[derive(Clone, Default)]
+pub struct FakeOpener(pub Rc<RefCell<Vec<String>>>);
+
+impl Opener for FakeOpener {
+    fn open(&self, url: &str) -> io::Result<()> {
+        self.0.borrow_mut().push(url.to_string());
+        Ok(())
+    }
+}
+
+/// Records each text copied; `missing` stands for no clipboard tool installed.
+#[derive(Clone, Default)]
+pub struct FakeClipboard {
+    pub copied: Rc<RefCell<Vec<String>>>,
+    pub missing: bool,
+}
+
+impl Clipboard for FakeClipboard {
+    fn copy(&self, text: &str) -> bool {
+        if !self.missing {
+            self.copied.borrow_mut().push(text.to_string());
+        }
+        !self.missing
     }
 }
 

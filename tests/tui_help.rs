@@ -2,10 +2,9 @@
 
 mod common;
 
-use brain_swap::core::model::CardId;
 use brain_swap::tui::app::{App, Mode, context};
 use brain_swap::tui::view_help::label;
-use common::tui::{TuiFixture, assert_no_colour, edit_config, press, render, rows};
+use common::tui::{TuiFixture, assert_no_colour, detail, edit_config, press, render, rows};
 
 fn work_example() -> App {
     TuiFixture::new(Some("work_example")).app()
@@ -53,22 +52,22 @@ fn ts7_1_any_key_in_help_returns() {
 fn views() -> Vec<Mode> {
     vec![
         Mode::Board,
-        Mode::Detail {
-            card: CardId::parse("W-12").unwrap(),
-            note: 1,
-            scroll: 0,
-        },
+        detail(&TuiFixture::new(Some("work_example")), "W-12"),
         Mode::Trash { sel: 0 },
         Mode::Columns { sel: 0 },
     ]
 }
 
 /// The rows of the cheatsheet `?` opens over `mode`, at 80x24.
-fn cheatsheet(mut app: App, mode: Mode) -> Vec<String> {
+fn cheatsheet(app: App, mode: Mode) -> Vec<String> {
+    cheatsheet_at(app, mode, 80, 24)
+}
+
+fn cheatsheet_at(mut app: App, mode: Mode, width: u16, height: u16) -> Vec<String> {
     app.mode = mode;
     press(&mut app, &["?"]);
     assert!(matches!(app.mode, Mode::Help { .. }), "{:?}", app.mode);
-    rows(&render(&app, 80, 24))
+    rows(&render(&app, width, height))
 }
 
 #[test]
@@ -103,20 +102,42 @@ fn board_cheatsheet_lists_board_actions_then_help_and_quit() {
 fn detail_cheatsheet_lists_detail_actions_not_board_ones() {
     let rows = cheatsheet(work_example(), views()[1].clone());
     assert_eq!(
-        rows[1..11],
+        rows[1..21],
         [
-            " k, up    newer note                 up",
-            " j, down  older note                 down",
-            " r        jump to or resume session  resume",
-            " e        edit card in editor        edit",
-            " d        delete card                delete",
-            " ctrl+d   scroll down                scroll_down",
-            " ctrl+u   scroll up                  scroll_up",
-            " ?        this help                  help",
-            " q, esc   back to board              quit",
+            " k, up    up in section               up",
+            " j, down  down in section             down",
+            " r        jump to or resume session   resume",
+            " e        edit card in editor         edit",
+            " d        delete card                 delete",
+            " a        add todo item               add",
+            " m        move card to column         move",
+            " space    toggle todo item            toggle",
+            " p        park a note                 park",
+            " P        promote note to latest      promote",
+            " u        open URL                    open_url",
+            " y        copy note                   copy_note",
+            " Y        copy card ID                copy_id",
+            " z        collapse or expand section  collapse",
+            " tab      next section                next_section",
+            " ctrl+d   scroll down                 scroll_down",
+            " ctrl+u   scroll up                   scroll_up",
+            " ?        this help                   help",
+            " q, esc   back to board               quit",
             "",
         ]
     );
+    for name in [
+        "move_left",
+        "move_right",
+        "new",
+        "switch_board",
+        "left",
+        "right",
+        "open",
+    ] {
+        let tail = format!("  {name}");
+        assert!(!rows.iter().any(|r| r.ends_with(&tail)), "{name}");
+    }
 }
 
 #[test]
@@ -181,7 +202,8 @@ fn every_cheatsheet_shows_the_warnings_after_the_key_rows() {
     app.warnings = vec!["config: unknown key 'colour'".into()];
     app.board.warnings = vec!["W-13: unknown column 'Doign'".into()];
     for mode in views() {
-        let rows = cheatsheet(app.clone(), mode.clone());
+        // Card detail has the most rows: at 80x24 its second warning is cut.
+        let rows = cheatsheet_at(app.clone(), mode.clone(), 120, 40);
         let quit = rows.iter().position(|r| r.ends_with(" quit")).unwrap();
         assert_eq!(
             rows[quit + 1..quit + 6],
@@ -236,6 +258,18 @@ fn hint_row_shows_the_most_used_keys_first_with_help_at_the_right() {
             " o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  k up  j down  h left  l right   ? help",
         ),
         (
+            views()[1].clone(),
+            80,
+            24,
+            " r resume  p park  tab section  space toggle  a add  e edit  m move      ? help",
+        ),
+        (
+            views()[1].clone(),
+            120,
+            40,
+            " r resume  p park  tab section  space toggle  a add  e edit  m move  d delete  q back  k up  j down  P promote   ? help",
+        ),
+        (
             Mode::Trash { sel: 0 },
             80,
             24,
@@ -258,6 +292,18 @@ fn hint_row_shows_the_most_used_keys_first_with_help_at_the_right() {
         let rows = rows(&render(&app, w, h));
         assert_eq!(rows[usize::from(h) - 2], want, "{w}x{h}");
     }
+}
+
+#[test]
+fn detail_cheatsheet_at_80x24_cuts_the_warnings_after_the_first() {
+    let mut app = work_example();
+    app.warnings = vec!["config: unknown key 'colour'".into()];
+    app.board.warnings = vec!["W-13: unknown column 'Doign'".into()];
+    let rows = cheatsheet(app, views()[1].clone());
+    assert_eq!(
+        rows[20..],
+        ["", " warnings:", " config: unknown key 'colour'", ""]
+    );
 }
 
 #[test]
@@ -310,6 +356,10 @@ fn menus_prompts_and_help_have_no_hint_row() {
         &["d"],
         &["?"],
         &["c", "a"],
+        &["o", "m"],
+        &["o", "a"],
+        &["o", "p"],
+        &["o", "?"],
     ] {
         app.mode = Mode::Board;
         press(&mut app, keys);
