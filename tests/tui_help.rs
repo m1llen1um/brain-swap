@@ -53,7 +53,7 @@ fn help_lists_every_action_with_default_keys() {
     let rows = rows(&render(&help(), 80, 24));
     assert_eq!(rows[0], " help");
     assert_eq!(
-        rows[1..18],
+        rows[1..20],
         [
             " up            k, up",
             " down          j, down",
@@ -66,6 +66,8 @@ fn help_lists_every_action_with_default_keys() {
             " new           n",
             " edit          e",
             " switch_board  b",
+            " delete        d",
+            " trash         t",
             " scroll_down   ctrl+d",
             " scroll_up     ctrl+u",
             " help          ?",

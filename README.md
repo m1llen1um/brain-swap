@@ -30,9 +30,10 @@ In a shell:
 - `brain-swap show W-1` prints the card and its latest note.
 - `brain-swap ls` lists the cards.
 - `brain-swap move W-1 Done` moves a card.
+- `brain-swap restore W-1 Doing` brings a deleted card back from the trash.
 - `brain-swap link W-1 --session <id>` links a session to a card.
 
-Board keys: `hjkl` move, `H` `L` move card, `o` open, `enter` jump, `n` new, `e` edit, `b` board, `?` help, `q` quit.
+Board keys: `hjkl` move, `H` `L` move card, `o` open, `enter` jump, `n` new, `e` edit, `d` delete, `t` trash, `b` board, `?` help, `q` quit.
 
 The full guide with examples is [docs/usage.md](docs/usage.md).
 

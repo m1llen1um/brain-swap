@@ -140,6 +140,8 @@ pub enum Action {
     New,
     Edit,
     SwitchBoard,
+    Delete,
+    Trash,
     ScrollDown,
     ScrollUp,
     Help,
@@ -154,6 +156,7 @@ pub enum KeyContext {
     Detail,
     Picker,
     TitleInput,
+    Trash,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,7 +164,7 @@ pub struct KeyMap(Vec<Vec<Binding>>);
 
 use Action::*;
 
-const ACTIONS: [(Action, &str, &[&str]); 17] = [
+const ACTIONS: [(Action, &str, &[&str]); 19] = [
     (Up, "up", &["k", "up"]),
     (Down, "down", &["j", "down"]),
     (Left, "left", &["h", "left"]),
@@ -173,6 +176,8 @@ const ACTIONS: [(Action, &str, &[&str]); 17] = [
     (New, "new", &["n"]),
     (Edit, "edit", &["e"]),
     (SwitchBoard, "switch_board", &["b"]),
+    (Delete, "delete", &["d"]),
+    (Trash, "trash", &["t"]),
     (ScrollDown, "scroll_down", &["ctrl+d"]),
     (ScrollUp, "scroll_up", &["ctrl+u"]),
     (Help, "help", &["?"]),
@@ -207,12 +212,18 @@ impl KeyContext {
                 New,
                 Edit,
                 SwitchBoard,
+                Delete,
+                Trash,
                 Help,
                 Quit,
             ],
-            KeyContext::Detail => &[Up, Down, ScrollDown, ScrollUp, Jump, Edit, Help, Quit],
+            KeyContext::Detail => &[
+                Up, Down, ScrollDown, ScrollUp, Jump, Edit, Delete, Help, Quit,
+            ],
             KeyContext::Picker => &[Up, Down, Confirm, Cancel],
             KeyContext::TitleInput => &[Confirm, Cancel],
+            // No cancel: esc is quit here.
+            KeyContext::Trash => &[Up, Down, Confirm, Help, Quit],
         }
     }
 
@@ -243,7 +254,7 @@ impl KeyMap {
     pub fn build(user: &[(String, Vec<String>)]) -> (KeyMap, Vec<String>) {
         let defaults = KeyMap::defaults();
         let mut map = defaults.clone();
-        let mut user_set = [false; 17];
+        let mut user_set = [false; ACTIONS.len()];
         let mut warnings = Vec::new();
         for (name, strs) in user {
             let Some(i) = ACTIONS.iter().position(|(_, n, _)| n == name) else {
@@ -261,6 +272,7 @@ impl KeyMap {
             KeyContext::Detail,
             KeyContext::Picker,
             KeyContext::TitleInput,
+            KeyContext::Trash,
         ]
         .iter()
         .find_map(|c| c.conflict(&map))
@@ -484,6 +496,7 @@ mod tests {
             KeyContext::Detail,
             KeyContext::Picker,
             KeyContext::TitleInput,
+            KeyContext::Trash,
         ] {
             let mut seen: Vec<(Binding, Action)> = Vec::new();
             for &a in ctx.actions() {

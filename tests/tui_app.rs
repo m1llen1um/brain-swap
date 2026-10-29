@@ -5,7 +5,7 @@ mod common;
 use brain_swap::core::keys::{Action, Key, KeyContext, KeyMap, KeyPress};
 use brain_swap::core::model::CardId;
 use brain_swap::tui::app::{
-    Effect, Input, Mode, Selection, context, initial_selection, key_press, update,
+    Effect, Input, MenuPurpose, Mode, Selection, context, initial_selection, key_press, update,
 };
 use common::tui::{TuiFixture, key, press, write_card};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -225,6 +225,19 @@ fn ts5_2_mode_maps_to_key_context() {
                 buf: String::new(),
             },
             Some(KeyContext::TitleInput),
+        ),
+        (Mode::Trash { sel: 0 }, Some(KeyContext::Trash)),
+        (
+            Mode::DeleteConfirm { card, back: back() },
+            Some(KeyContext::Picker),
+        ),
+        (
+            Mode::ColumnMenu {
+                purpose: MenuPurpose::Restore(card),
+                sel: 0,
+                back: back(),
+            },
+            Some(KeyContext::Picker),
         ),
         (Mode::Help { back: back() }, None),
         (

@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::widgets::Paragraph;
 
 use super::app::{App, Mode};
-use super::{view_board, view_detail, view_help, view_message, view_pick};
+use super::{view_board, view_detail, view_help, view_message, view_pick, view_trash};
 
 /// Draws the mode's screen above the status line.
 pub fn draw(frame: &mut Frame, app: &App) {
@@ -31,6 +31,9 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Mode::BoardPick { .. } => view_pick::draw_boards(frame, screen, app),
         Mode::TitleInput { .. } => view_pick::draw_title(frame, screen, app),
         Mode::Help { .. } => view_help::draw(frame, app, screen),
+        Mode::DeleteConfirm { .. } => view_trash::draw_delete(frame, screen, app),
+        Mode::Trash { .. } => view_trash::draw(frame, screen, app),
+        Mode::ColumnMenu { .. } => view_pick::draw_columns(frame, screen, app),
         Mode::Message { text, .. } | Mode::ConfigError(text) => {
             view_message::draw(frame, text, screen)
         }

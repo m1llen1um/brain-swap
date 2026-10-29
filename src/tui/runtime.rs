@@ -25,7 +25,7 @@ use crate::core::board;
 use crate::core::env::Env;
 use crate::core::log;
 use crate::core::model::{Card, CardId};
-use crate::core::store::{CreateRequest, create, move_card};
+use crate::core::store::{CreateRequest, create, move_card, restore_card, trash_card};
 use crate::core::template::{Template, find};
 use crate::core::time::{Stamp, whole_second};
 
@@ -235,6 +235,37 @@ impl<B: Backend> Runtime<B> {
                     };
                     self.dispatch(Input::Done(outcome));
                 }
+                Effect::Trash(id) => {
+                    let b = &self.app.board;
+                    match trash_card(&self.env, b, id) {
+                        // Reload; a failed load keeps the board.
+                        Ok(()) => {
+                            if let Ok(new) = board::load(&b.name, &b.path, &self.env) {
+                                self.dispatch(Input::Reloaded(new));
+                            }
+                        }
+                        Err(e) => {
+                            self.dispatch(Input::Done(Outcome::Failed(e.to_string())));
+                        }
+                    }
+                }
+                Effect::LoadTrash => self.load_trash(),
+                Effect::Restore(id, column) => {
+                    let b = &self.app.board;
+                    let outcome = match restore_card(&self.env, b, id, &column) {
+                        Ok(_) => {
+                            // Reload before `Done`; a failed load keeps the board.
+                            if let Ok(new) = board::load(&b.name, &b.path, &self.env) {
+                                self.dispatch(Input::Reloaded(new));
+                            }
+                            Outcome::Restored(id)
+                        }
+                        Err(e) => Outcome::Failed(e.to_string()),
+                    };
+                    // Success or not, the trash may have changed.
+                    self.load_trash();
+                    self.dispatch(Input::Done(outcome));
+                }
                 // A failed load keeps the current board; the new folder is the baseline.
                 Effect::LoadBoard(name) => {
                     let Some((_, dir)) = self.app.boards.iter().find(|b| b.0 == name) else {
@@ -265,6 +296,15 @@ impl<B: Backend> Runtime<B> {
             }
         }
         None
+    }
+
+    /// Reads the board's trash into `App::trash`; a failure is a status line.
+    fn load_trash(&mut self) {
+        let input = match board::load_trash(&self.app.board, &self.env) {
+            Ok(cards) => Input::TrashLoaded(cards),
+            Err(e) => Input::Done(Outcome::Failed(e.to_string())),
+        };
+        self.dispatch(input);
     }
 
     /// One scan of the board folder; a change reloads the board. Then `Tick`.

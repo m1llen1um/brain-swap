@@ -237,6 +237,28 @@ pub fn run(env: &mut Env, cli: Cli) -> i32 {
                 Err(e) => out.error(&e),
             }
         }
+        Some(Command::Restore { id, column }) => {
+            let ctx = ctx.expect("loaded above");
+            let restored = crate::core::board::find_board(&ctx.config.boards, id, env)
+                .and_then(|board| Ok((store::restore_card(env, &board, id, &column)?, board)));
+            match restored {
+                Ok((card, board)) => {
+                    board.warnings.iter().for_each(|w| out.warn(w));
+                    #[derive(serde::Serialize)]
+                    struct Body<'a> {
+                        card: out::CardJson<'a>,
+                    }
+                    out.result(
+                        &format!("restored {id} to {}\n", card.column),
+                        Body {
+                            card: out::card_json(&card, &board, &env.now),
+                        },
+                    );
+                    0
+                }
+                Err(e) => out.error(&e),
+            }
+        }
         Some(Command::Ls { open, guess }) => {
             let ctx = ctx.expect("loaded above");
             match ctx.board(cli.board.as_deref()) {

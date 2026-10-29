@@ -1,5 +1,6 @@
 //! Every write to a board.
 
+use crate::core::board::TRASH_DIR;
 use crate::core::env::{Env, encode_file_name};
 use crate::core::error::{Error, Result};
 use crate::core::model::{Board, Card, CardId, Event, NewCard, NewNote};
@@ -170,14 +171,21 @@ pub fn create(env: &Env, board: &Board, req: &CreateRequest) -> Result<Created> 
     if !bf.writable {
         return Err(Error::Unreadable(bf.warnings.concat()));
     }
+    // Trashed cards keep their numbers.
     let mut highest = 0;
-    for e in fs::read_dir(&board.path).map_err(io)? {
-        let e = e.map_err(io)?;
-        if let Some(id) = CardId::from_file_name(&e.file_name().to_string_lossy())
-            && id.letter == bf.letter
-            && e.path().is_file()
-        {
-            highest = highest.max(id.number);
+    for dir in [board.path.clone(), board.path.join(TRASH_DIR)] {
+        let entries = match fs::read_dir(&dir) {
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            r => r.map_err(io)?,
+        };
+        for e in entries {
+            let e = e.map_err(io)?;
+            if let Some(id) = CardId::from_file_name(&e.file_name().to_string_lossy())
+                && id.letter == bf.letter
+                && e.path().is_file()
+            {
+                highest = highest.max(id.number);
+            }
         }
     }
     let mut n = bf.next.unwrap_or(1).max(highest + 1);
@@ -310,6 +318,66 @@ pub fn verify_move(before: &[u8], after: &[u8], column: &str) -> bool {
     // One line changed, added or already right, or a three-line frontmatter put in front.
     let r2 = (removed <= added && added <= 1) || (pre == 0 && removed == 0 && added == 3);
     r2 && parsed.column == column
+}
+
+// Trash.
+
+/// Records `trashed` on card `id` and moves its file into the trash folder, re-reading it
+/// inside the lock; a card of that ID already in the trash is never replaced.
+pub fn trash_card(env: &Env, board: &Board, id: CardId) -> Result<()> {
+    let lock = lock_board(env, &board.path)?;
+    let name = id.file_name();
+    let path = board.path.join(&name);
+    let before = match fs::read(&path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            return Err(Error::NotFound(format!("{id} not found")));
+        }
+        r => r.map_err(io)?,
+    };
+    let line = card_file::history_line(&env.now, &Event::Trashed);
+    let a = card_file::append_history(&name, &before, &line)?;
+    let trash = board.path.join(TRASH_DIR);
+    let target = trash.join(&name);
+    if target.exists() {
+        return Err(Error::Io(format!("{} already exists", target.display())));
+    }
+    fs::create_dir_all(&trash).map_err(io)?;
+    let verify = |after: &[u8]| spliced(&before, after, a.inserted.clone());
+    write_atomic(env, &path, &a.bytes, &verify, None)?;
+    fs::rename(&path, &target).map_err(io)?;
+    drop(lock);
+    cleanup(env, &board.path);
+    Ok(())
+}
+
+/// Sets `column` on trashed card `id`, records `restored` and moves its file back into the
+/// board folder, re-reading it inside the lock; a card of that ID on the board is never replaced.
+pub fn restore_card(env: &Env, board: &Board, id: CardId, column: &str) -> Result<Card> {
+    let column = board.column(column)?;
+    let lock = lock_board(env, &board.path)?;
+    let name = id.file_name();
+    let path = board.path.join(TRASH_DIR).join(&name);
+    let before = match fs::read(&path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            return Err(Error::NotFound(format!("{id} not found")));
+        }
+        r => r.map_err(io)?,
+    };
+    let moved = card_file::set_column(&name, &before, column)?;
+    let line = card_file::history_line(&env.now, &Event::Restored);
+    let a = card_file::append_history(&name, &moved, &line)?;
+    let target = board.path.join(&name);
+    if target.exists() {
+        return Err(Error::Io(format!("{} already exists", target.display())));
+    }
+    let verify = |after: &[u8]| {
+        verify_move(&before, &moved, column) && spliced(&moved, after, a.inserted.clone())
+    };
+    write_atomic(env, &path, &a.bytes, &verify, None)?;
+    fs::rename(&path, &target).map_err(io)?;
+    drop(lock);
+    cleanup(env, &board.path);
+    Ok(card_file::parse(id, &target, &a.bytes, &board.meta.columns[0], &env.tz).card)
 }
 
 // Park.

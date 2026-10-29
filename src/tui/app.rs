@@ -35,6 +35,8 @@ pub struct App {
     pub templates: Vec<(String, Option<char>)>,
     /// Name and folder of each configured board, in config order.
     pub boards: Vec<(String, PathBuf)>,
+    /// The board's trashed cards, newest trashed first, as last loaded for the Trash view.
+    pub trash: Vec<Card>,
 }
 
 /// `column` indexes `Board::column_list()`.
@@ -69,7 +71,28 @@ pub enum Mode {
     Help {
         back: Box<Mode>,
     },
+    DeleteConfirm {
+        card: CardId,
+        back: Box<Mode>,
+    },
+    /// `sel` indexes `App::trash`.
+    Trash {
+        sel: usize,
+    },
+    /// `sel` indexes the board's configured columns.
+    ColumnMenu {
+        purpose: MenuPurpose,
+        sel: usize,
+        back: Box<Mode>,
+    },
     ConfigError(String),
+}
+
+/// What picking a column in the column menu does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MenuPurpose {
+    /// Restores the trashed card into the column.
+    Restore(CardId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +100,7 @@ pub enum Input {
     Key(KeyEvent),
     Tick(Stamp),
     Reloaded(Board),
+    TrashLoaded(Vec<Card>),
     Done(Outcome),
 }
 
@@ -85,6 +109,7 @@ pub enum Outcome {
     Moved(CardId),
     Created(CardId),
     Edited(CardId),
+    Restored(CardId),
     Failed(String),
     Jumped,
     NotJumped(PaneStatus, Option<PathBuf>),
@@ -103,6 +128,9 @@ pub enum Effect {
     LoadBoard(String),
     /// The card and the index into its `notes`.
     Jump(CardId, usize),
+    Trash(CardId),
+    LoadTrash,
+    Restore(CardId, String),
     Quit,
 }
 
@@ -122,6 +150,7 @@ impl App {
                 .map(|t| (t.name, t.key))
                 .collect(),
             boards: Vec::new(),
+            trash: Vec::new(),
         }
     }
 
@@ -149,6 +178,13 @@ impl App {
             .cards
             .iter()
             .find(|c| Some(c.id) == self.sel.card)
+    }
+
+    /// The card the column menu is for.
+    pub fn menu_card(&self, purpose: &MenuPurpose) -> Option<&Card> {
+        match purpose {
+            MenuPurpose::Restore(id) => self.trash.iter().find(|c| c.id == *id),
+        }
     }
 }
 
@@ -181,6 +217,12 @@ pub fn move_target(board: &Board, card: &Card, right: bool) -> Option<String> {
     };
     let j = if right { i + 1 } else { i.checked_sub(1)? };
     cols.get(j).cloned()
+}
+
+/// The index among the configured columns of the card's column, matched as `move` matches it.
+pub fn column_index(board: &Board, card: &Card) -> Option<usize> {
+    let name = board.column(&card.column).ok()?;
+    board.meta.columns.iter().position(|c| c == name)
 }
 
 /// The configured column at `column`, or the first one for an extra column.
@@ -245,9 +287,10 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
         }
         Input::Reloaded(board) if board.name == app.board.name => {
             reload(app, board);
-            // A Detail, shown or behind Help, keeps its note clamped, or leaves when its card is gone.
+            // A Detail, shown or behind Help or the delete confirmation, keeps its note clamped,
+            // or leaves when its card is gone; so does a confirmation over the board.
             let detail = match &mut app.mode {
-                Mode::Help { back } => &mut **back,
+                Mode::Help { back } | Mode::DeleteConfirm { back, .. } => &mut **back,
                 m => m,
             };
             if let Mode::Detail { card, note, .. } = detail {
@@ -255,6 +298,18 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
                     Some(c) => *note = (*note).min(c.notes.len().saturating_sub(1)),
                     None => app.mode = Mode::Board,
                 }
+            }
+            if let Mode::DeleteConfirm { card, .. } = app.mode
+                && app.board.card(card).is_none()
+            {
+                app.mode = Mode::Board;
+            }
+            return Vec::new();
+        }
+        Input::TrashLoaded(cards) => {
+            app.trash = cards;
+            if let Mode::Trash { sel } = &mut app.mode {
+                *sel = (*sel).min(app.trash.len().saturating_sub(1));
             }
             return Vec::new();
         }
@@ -266,7 +321,9 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             return Vec::new();
         }
         // Selects the card and focuses its column; the mode stays.
-        Input::Done(Outcome::Moved(id) | Outcome::Created(id) | Outcome::Edited(id)) => {
+        Input::Done(
+            Outcome::Moved(id) | Outcome::Created(id) | Outcome::Edited(id) | Outcome::Restored(id),
+        ) => {
             if let Some(column) = (0..app.board.column_list().len())
                 .find(|&i| app.board.cards_in(i).iter().any(|c| c.id == id))
             {
@@ -499,7 +556,79 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
         }
         (Mode::Board, Some(Action::Edit)) => app.sel.card.map(Effect::Edit).into_iter().collect(),
         (Mode::Detail { card, .. }, Some(Action::Edit)) => vec![Effect::Edit(*card)],
-        (Mode::Board | Mode::Detail { .. }, Some(Action::Help)) => {
+        (Mode::Board | Mode::Detail { .. }, Some(Action::Delete)) => {
+            let card = match app.mode {
+                Mode::Detail { card, .. } => Some(card),
+                _ => app.sel.card,
+            };
+            if let Some(card) = card {
+                app.mode = Mode::DeleteConfirm {
+                    card,
+                    back: Box::new(app.mode.clone()),
+                };
+            }
+            Vec::new()
+        }
+        // Only `confirm` and `cancel` act here.
+        (Mode::DeleteConfirm { card, back }, Some(a @ (Action::Confirm | Action::Cancel))) => {
+            let effects = match a {
+                Action::Confirm => vec![Effect::Trash(*card)],
+                _ => Vec::new(),
+            };
+            app.mode = (**back).clone();
+            effects
+        }
+        (Mode::Board, Some(Action::Trash)) => {
+            app.mode = Mode::Trash { sel: 0 };
+            vec![Effect::LoadTrash]
+        }
+        (Mode::Trash { .. }, Some(a @ (Action::Up | Action::Down))) => {
+            let last = app.trash.len().saturating_sub(1);
+            if let Mode::Trash { sel } = &mut app.mode {
+                *sel = match a {
+                    Action::Up => sel.saturating_sub(1),
+                    _ => (*sel + 1).min(last),
+                };
+            }
+            Vec::new()
+        }
+        // The menu starts on the card's column when the board has it, else on the first.
+        (&Mode::Trash { sel }, Some(Action::Confirm)) => {
+            if let Some(card) = app.trash.get(sel) {
+                app.mode = Mode::ColumnMenu {
+                    purpose: MenuPurpose::Restore(card.id),
+                    sel: column_index(&app.board, card).unwrap_or(0),
+                    back: Box::new(app.mode.clone()),
+                };
+            }
+            Vec::new()
+        }
+        (Mode::Trash { .. }, Some(Action::Quit)) => {
+            app.mode = Mode::Board;
+            Vec::new()
+        }
+        (Mode::ColumnMenu { .. }, Some(a @ (Action::Up | Action::Down))) => {
+            let last = app.board.meta.columns.len().saturating_sub(1);
+            if let Mode::ColumnMenu { sel, .. } = &mut app.mode {
+                *sel = match a {
+                    Action::Up => sel.saturating_sub(1),
+                    _ => (*sel + 1).min(last),
+                };
+            }
+            Vec::new()
+        }
+        (Mode::ColumnMenu { purpose, sel, back }, Some(a @ (Action::Confirm | Action::Cancel))) => {
+            let column = app.board.meta.columns.get(*sel).cloned();
+            let effects = match (a, purpose, column) {
+                (Action::Confirm, MenuPurpose::Restore(id), Some(c)) => {
+                    vec![Effect::Restore(*id, c)]
+                }
+                _ => Vec::new(),
+            };
+            app.mode = (**back).clone();
+            effects
+        }
+        (Mode::Board | Mode::Detail { .. } | Mode::Trash { .. }, Some(Action::Help)) => {
             app.mode = Mode::Help {
                 back: Box::new(app.mode.clone()),
             };
@@ -569,13 +698,18 @@ pub fn key_press(event: &KeyEvent) -> Option<KeyPress> {
     })
 }
 
-/// Help, Message and ConfigError take any key, so they have no context.
+/// Help, Message and ConfigError take any key, so they have no context. The delete
+/// confirmation uses the picker's `confirm` and `cancel`.
 pub fn context(mode: &Mode) -> Option<KeyContext> {
     match mode {
         Mode::Board => Some(KeyContext::Board),
         Mode::Detail { .. } => Some(KeyContext::Detail),
-        Mode::TemplatePick { .. } | Mode::BoardPick { .. } => Some(KeyContext::Picker),
+        Mode::TemplatePick { .. }
+        | Mode::BoardPick { .. }
+        | Mode::DeleteConfirm { .. }
+        | Mode::ColumnMenu { .. } => Some(KeyContext::Picker),
         Mode::TitleInput { .. } => Some(KeyContext::TitleInput),
+        Mode::Trash { .. } => Some(KeyContext::Trash),
         Mode::Message { .. } | Mode::Help { .. } | Mode::ConfigError(_) => None,
     }
 }

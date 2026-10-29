@@ -14,6 +14,7 @@ Commands:
   ls         List cards
   link       Link a session to a card
   move       Move a card to a column
+  restore    Restore a trashed card to a column
   locate     Report where a card's pane is
   jump       Focus a card's pane
   templates  List card templates

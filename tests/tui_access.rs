@@ -3,8 +3,9 @@
 mod common;
 
 use brain_swap::core::keys::{Action, KeyMap};
+use brain_swap::core::model::CardId;
 use brain_swap::core::time::parse_stamp;
-use brain_swap::tui::app::{App, Effect, Mode};
+use brain_swap::tui::app::{App, Effect, MenuPurpose, Mode};
 use common::tui::{NOW, TuiFixture, assert_no_colour, press, render, rows};
 
 fn board() -> App {
@@ -30,6 +31,21 @@ fn message() -> App {
     })
 }
 
+fn delete_confirm() -> App {
+    with_mode(Mode::DeleteConfirm {
+        card: CardId::parse("W-12").unwrap(),
+        back: Box::new(Mode::Board),
+    })
+}
+
+fn column_menu() -> App {
+    with_mode(Mode::ColumnMenu {
+        purpose: MenuPurpose::Restore(CardId::parse("W-12").unwrap()),
+        sel: 0,
+        back: Box::new(Mode::Board),
+    })
+}
+
 fn config_error() -> App {
     let now = parse_stamp(NOW, &jiff::tz::TimeZone::UTC).unwrap();
     App::config_error("config x.toml:1:1: expected '='".into(), now)
@@ -38,7 +54,7 @@ fn config_error() -> App {
 #[test]
 fn every_action_has_a_default_key() {
     let keys = KeyMap::defaults();
-    assert_eq!(Action::all().count(), 17);
+    assert_eq!(Action::all().count(), 19);
     for a in Action::all() {
         assert!(!keys.keys(a).is_empty(), "{}", a.config_name());
     }
@@ -63,6 +79,10 @@ fn shell_modes_have_a_default_way_out() {
         (message(), "x", None),
         (config_error(), "x", Some(Effect::Quit)),
         (board(), "q", Some(Effect::Quit)),
+        (with_mode(Mode::Trash { sel: 0 }), "q", None),
+        (with_mode(Mode::Trash { sel: 0 }), "esc", None),
+        (delete_confirm(), "esc", None),
+        (column_menu(), "esc", None),
     ] {
         let effects = press(&mut app, &[k]);
         match out {

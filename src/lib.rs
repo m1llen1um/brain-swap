@@ -36,6 +36,7 @@ pub mod tui {
     pub mod view_help;
     pub mod view_message;
     pub mod view_pick;
+    pub mod view_trash;
 
     /// What `Runtime::new` starts from.
     pub struct Prepared {

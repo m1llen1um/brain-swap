@@ -148,6 +148,14 @@ brain-swap context --session <session-id>
 
 `brain-swap jump W-1` focuses the card's pane; outside herdr it prints `not in herdr` and the folder where the card was parked.
 
+Bring a deleted card back from the trash into a column:
+
+```sh
+brain-swap restore W-1 Doing
+```
+
+The column is matched as for `move`, ignoring case. Only `restore` finds a card in the trash; `show`, `move` and the other commands print `W-1 not found` for it.
+
 ## The board
 
 Run `brain-swap` with no arguments. Default keys:
@@ -160,10 +168,18 @@ Run `brain-swap` with no arguments. Default keys:
 | `enter` | jump to the card's pane | jump to the pane of the note shown |
 | `n` | new card (pick a template, type a title) | |
 | `e` | edit the card in your editor | edit the card |
+| `d` | delete the card (asks first) | delete the card (asks first) |
+| `t` | open the trash | |
 | `b` | switch board | |
 | `ctrl+d` `ctrl+u` | | scroll |
 | `?` | help: every key | help |
 | `q` `esc` | quit | back to the board |
+
+### The trash
+
+`d` asks `Delete W-1 <title>?`: `enter` deletes, `esc` keeps the card. A deleted card moves to the `trash/` folder inside the board folder. Nothing is removed from disk, and a new card never gets its number.
+
+`t` opens the trash: the deleted cards, the most recently deleted first. `enter` on one opens a menu of the board's columns, starting on the card's own column, marked `(current)`. Pick a column with `j` `k` and press `enter` to restore the card there, or `esc` to go back. `q` or `esc` leaves the trash.
 
 ## Configuration
 
