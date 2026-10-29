@@ -19,7 +19,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     if app.trash.is_empty() {
         lines.push(Line::from(" empty"));
     }
-    for (i, card) in app.trash.iter().enumerate() {
+    // Scrolls just enough to show the selection under the header, as a board column does.
+    let first = (sel + 1).saturating_sub(usize::from(area.height.saturating_sub(1)));
+    for (i, card) in app.trash.iter().enumerate().skip(first) {
         let (mark, style) = if i == sel {
             ('>', Style::default().add_modifier(Modifier::REVERSED))
         } else {

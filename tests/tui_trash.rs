@@ -352,3 +352,26 @@ fn rebound_delete_and_trash_keys() {
     press(&mut app, &["x"]);
     assert_eq!(app.mode, confirm("W-12", Mode::Board));
 }
+
+#[test]
+fn trash_view_scrolls_to_keep_the_selection_on_screen() {
+    let fx = TuiFixture::new(Some("work_example"));
+    let mut app = fx.app();
+    let card = fx.board().card(id("W-12")).unwrap().clone();
+    app.trash = (1..=30)
+        .map(|number| {
+            let mut c = card.clone();
+            c.id.number = number;
+            c
+        })
+        .collect();
+    app.mode = Mode::Trash { sel: 0 };
+    press(&mut app, &["j"; 29]);
+    let rows = screen(&app);
+    // The header stays; 21 card rows fit above the hint row.
+    assert_eq!(rows[0], " trash");
+    assert_eq!(rows[1], " W-10 migrate invoices to v13");
+    assert_eq!(rows[21], ">W-30 migrate invoices to v13");
+    press(&mut app, &["k"; 29]);
+    assert_eq!(screen(&app)[1], ">W-1 migrate invoices to v13");
+}
