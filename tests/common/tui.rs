@@ -347,6 +347,7 @@ impl Clock for FakeClock {
 /// One scripted answer of `FakeEvents::poll`.
 pub enum Ev {
     Key(&'static str),
+    Paste(&'static str),
     Timeout,
     Error,
     Panic,
@@ -367,7 +368,7 @@ impl FakeEvents {
 }
 
 impl Events for FakeEvents {
-    fn poll(&mut self, timeout: Duration) -> io::Result<Option<KeyEvent>> {
+    fn poll(&mut self, timeout: Duration) -> io::Result<Option<Input>> {
         self.timeouts.borrow_mut().push(timeout);
         match self
             .queue
@@ -375,7 +376,8 @@ impl Events for FakeEvents {
             .pop_front()
             .expect("FakeEvents exhausted")
         {
-            Ev::Key(k) => Ok(Some(key(k))),
+            Ev::Key(k) => Ok(Some(Input::Key(key(k)))),
+            Ev::Paste(text) => Ok(Some(Input::Paste(text.into()))),
             Ev::Timeout => {
                 let mut now = self.clock.0.borrow_mut();
                 *now = now.checked_add(timeout).unwrap();

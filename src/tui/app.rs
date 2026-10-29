@@ -276,6 +276,8 @@ pub enum Input {
     TrashLoaded(Vec<Card>),
     /// The sessions herdr reports live, `None` when it did not answer.
     Live(Option<Vec<String>>),
+    /// Pasted text, as the terminal hands it over in one piece.
+    Paste(String),
     Done(Outcome),
 }
 
@@ -539,6 +541,19 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
         }
         Input::Live(live) => {
             app.live = live;
+            return Vec::new();
+        }
+        // Typed into a text field as one line, so a line break never confirms; elsewhere nothing.
+        Input::Paste(text) => {
+            let lines = text.split(['\r', '\n']).filter(|l| !l.is_empty());
+            let line = lines.collect::<Vec<_>>().join(" ").replace('\t', " ");
+            match &mut app.mode {
+                Mode::TitleInput { buf, .. }
+                | Mode::ColumnName { buf, .. }
+                | Mode::TodoInput { buf, .. } => buf.push_str(&line),
+                Mode::ParkForm { form, .. } => form.parts[form.field].push_str(&line),
+                _ => {}
+            }
             return Vec::new();
         }
         Input::TrashLoaded(cards) => {

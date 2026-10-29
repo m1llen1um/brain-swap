@@ -11,7 +11,9 @@ use jiff::SignedDuration;
 use jiff::tz::TimeZone;
 use ratatui::Terminal;
 use ratatui::backend::Backend;
-use ratatui::crossterm::event::{self, Event, KeyEvent, KeyEventKind};
+use ratatui::crossterm::event::{
+    self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyEventKind,
+};
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
 
@@ -42,37 +44,39 @@ pub trait TerminalGuard {
 }
 
 pub trait Events {
-    fn poll(&mut self, timeout: Duration) -> io::Result<Option<KeyEvent>>;
+    /// A key press or a paste, as an `Input`.
+    fn poll(&mut self, timeout: Duration) -> io::Result<Option<Input>>;
 }
 
 pub trait Clock {
     fn now(&self) -> Stamp;
 }
 
-/// Raw mode and the alternate screen; the only code that enters them.
+/// Raw mode, the alternate screen and bracketed paste; the only code that enters them.
 pub struct CrosstermGuard;
 
 impl TerminalGuard for CrosstermGuard {
     fn enter(&mut self) -> io::Result<()> {
         terminal::enable_raw_mode()?;
-        execute!(io::stdout(), EnterAlternateScreen)
+        execute!(io::stdout(), EnterAlternateScreen, EnableBracketedPaste)
     }
     fn leave(&mut self) -> io::Result<()> {
-        let screen = execute!(io::stdout(), LeaveAlternateScreen);
+        let screen = execute!(io::stdout(), DisableBracketedPaste, LeaveAlternateScreen);
         terminal::disable_raw_mode().and(screen)
     }
 }
 
-/// Key presses; resize and other events give `None`, so the next loop redraws.
+/// Key presses and pastes; resize and other events give `None`, so the next loop redraws.
 pub struct CrosstermEvents;
 
 impl Events for CrosstermEvents {
-    fn poll(&mut self, timeout: Duration) -> io::Result<Option<KeyEvent>> {
+    fn poll(&mut self, timeout: Duration) -> io::Result<Option<Input>> {
         if !event::poll(timeout)? {
             return Ok(None);
         }
         Ok(match event::read()? {
-            Event::Key(k) if k.kind == KeyEventKind::Press => Some(k),
+            Event::Key(k) if k.kind == KeyEventKind::Press => Some(Input::Key(k)),
+            Event::Paste(text) => Some(Input::Paste(text)),
             _ => None,
         })
     }
@@ -487,8 +491,8 @@ impl<B: Backend> Runtime<B> {
         self.parts.guard.enter()?;
         loop {
             self.draw()?;
-            if let Some(key) = self.parts.events.poll(Duration::from_millis(250))?
-                && let Some(code) = self.dispatch(Input::Key(key))
+            if let Some(input) = self.parts.events.poll(Duration::from_millis(250))?
+                && let Some(code) = self.dispatch(input)
             {
                 return Ok(code);
             }
