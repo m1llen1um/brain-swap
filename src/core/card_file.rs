@@ -7,8 +7,8 @@ use jiff::tz::TimeZone;
 
 use crate::core::error::Error;
 use crate::core::frontmatter::{FmRead, line_ending, read};
-use crate::core::model::{Card, CardId, HerdrPlace, NewCard, NewNote, Note, Place};
-use crate::core::time::{format_stamp, parse_stamp};
+use crate::core::model::{Card, CardId, Event, HerdrPlace, NewCard, NewNote, Note, Place};
+use crate::core::time::{Stamp, format_stamp, parse_stamp};
 
 #[derive(Debug)]
 pub struct Parsed {
@@ -31,7 +31,7 @@ pub fn parse(id: CardId, path: &Path, bytes: &[u8], default_column: &str, tz: &T
             .map(str::trim)
             .filter(|v| !v.is_empty())
     };
-    let (title, body, _) = layout(&text);
+    let Layout { title, body, .. } = layout(&text);
     let card = Card {
         id,
         path: path.to_path_buf(),
@@ -81,11 +81,12 @@ pub fn render_new(card: &NewCard) -> (Vec<u8>, Vec<String>) {
         format!("{body}\n\n")
     };
     let text = format!(
-        "---\ncolumn: {}\ntemplate: {}\ncreated: {}\n---\n# {}\n\n{body}## Timeline\n",
+        "---\ncolumn: {}\ntemplate: {}\ncreated: {}\n---\n# {}\n\n{body}## History\n\n{}\n\n## Timeline\n",
         card.column,
         card.template,
         format_stamp(&card.created),
-        card.title
+        card.title,
+        history_line(&card.created, &Event::Created(card.column.clone())),
     );
     (text.into_bytes(), warnings)
 }
@@ -150,17 +151,8 @@ pub fn append_raw(name: &str, bytes: &[u8], block: &str) -> crate::core::error::
     let text = std::str::from_utf8(bytes).unwrap_or_default();
     let eol = line_ending(bytes);
     let mut add = block.replace("\r\n", "\n").replace('\n', eol);
-    let at = match layout(text).2 {
-        Some(tl) => {
-            let (mut at, mut from) = (tl.start, tl.start);
-            for raw in text[tl].split_inclusive('\n') {
-                from += raw.len();
-                if !raw.trim().is_empty() {
-                    at = from;
-                }
-            }
-            at
-        }
+    let at = match layout(text).timeline {
+        Some(tl) => after_last_line(text, tl),
         None => {
             add = format!("{eol}## Timeline{eol}{add}");
             text.len()
@@ -175,6 +167,51 @@ pub fn append_raw(name: &str, bytes: &[u8], block: &str) -> crate::core::error::
         bytes: out,
         inserted: at..at + add.len(),
         warnings: Vec::new(),
+    })
+}
+
+/// One `## History` line: `- <stamp> <event>`.
+pub fn history_line(at: &Stamp, event: &Event) -> String {
+    format!("- {} {event}", format_stamp(at))
+}
+
+/// Splices `line` into `## History` after its last non-blank line; without the section, one is
+/// put just before `## Timeline`, or at the end of the file when there is no timeline.
+pub fn append_history(
+    name: &str,
+    bytes: &[u8],
+    line: &str,
+) -> crate::core::error::Result<Appended> {
+    check_writable(name, bytes)?;
+    let text = std::str::from_utf8(bytes).unwrap_or_default();
+    let eol = line_ending(bytes);
+    let l = layout(text);
+    let (at, mut add) = match (l.history, l.timeline) {
+        (Some(h), _) => (after_last_line(text, h), format!("{line}{eol}")),
+        // Without a history the body ends at the `## Timeline` line.
+        (None, Some(_)) => (l.body.end, format!("## History{eol}{eol}{line}{eol}{eol}")),
+        (None, None) => (text.len(), format!("{eol}## History{eol}{eol}{line}{eol}")),
+    };
+    if !text[..at].is_empty() && !text[..at].ends_with('\n') {
+        add = format!("{eol}{add}");
+    }
+    let mut out = bytes.to_vec();
+    out.splice(at..at, add.bytes());
+    Ok(Appended {
+        bytes: out,
+        inserted: at..at + add.len(),
+        warnings: Vec::new(),
+    })
+}
+
+/// The non-blank lines of `## History`, without their line ends.
+pub fn history_lines(text: &str) -> Vec<&str> {
+    layout(text).history.map_or(Vec::new(), |h| {
+        text[h]
+            .lines()
+            .map(str::trim_end)
+            .filter(|l| !l.is_empty())
+            .collect()
     })
 }
 
@@ -224,7 +261,7 @@ fn read_only(name: &str, bytes: &[u8]) -> Option<String> {
 /// Each note's bytes, from its `### ` heading to its last non-blank line.
 pub fn note_blocks(text: &str) -> Vec<Range<usize>> {
     let mut blocks: Vec<Range<usize>> = Vec::new();
-    let Some(tl) = layout(text).2 else {
+    let Some(tl) = layout(text).timeline else {
         return blocks;
     };
     let mut at = tl.start;
@@ -242,13 +279,36 @@ pub fn note_blocks(text: &str) -> Vec<Range<usize>> {
     blocks
 }
 
-/// The title, the body's range and the timeline's range (after `## Timeline` up to the post).
-fn layout(text: &str) -> (Option<&str>, Range<usize>, Option<Range<usize>>) {
+/// The end of the last non-blank line in `range`, else its start.
+fn after_last_line(text: &str, range: Range<usize>) -> usize {
+    let (mut at, mut from) = (range.start, range.start);
+    for raw in text[range].split_inclusive('\n') {
+        from += raw.len();
+        if !raw.trim().is_empty() {
+            at = from;
+        }
+    }
+    at
+}
+
+/// A card's parts as byte ranges of its text.
+struct Layout<'a> {
+    title: Option<&'a str>,
+    body: Range<usize>,
+    /// After the last `## History` before the timeline, up to `## Timeline`.
+    history: Option<Range<usize>>,
+    /// After `## Timeline`, up to the post.
+    timeline: Option<Range<usize>>,
+}
+
+/// Finds the parts outside code fences; a `# ` line after `## History` is not the title.
+fn layout(text: &str) -> Layout<'_> {
     let start = match read(text) {
         FmRead::Valid(fm) => fm.end,
         _ => 0,
     };
-    let (mut title, mut body, mut timeline) = (None, start..text.len(), None::<Range<usize>>);
+    let (mut title, mut body) = (None, start..text.len());
+    let (mut history, mut timeline) = (None::<Range<usize>>, None::<Range<usize>>);
     let mut fence = None;
     let mut at = start;
     for raw in text[start..].split_inclusive('\n') {
@@ -266,16 +326,28 @@ fn layout(text: &str) -> (Option<&str>, Range<usize>, Option<Range<usize>>) {
                 break;
             }
         } else if line == "## Timeline" {
-            body.end = from;
+            match &mut history {
+                Some(h) => h.end = from,
+                None => body.end = from,
+            }
             timeline = Some(at..text.len());
+        } else if line == "## History" {
+            body.end = from;
+            history = Some(at..text.len());
         } else if title.is_none()
+            && history.is_none()
             && let Some(t) = line.strip_prefix("# ")
         {
             title = Some(t.trim());
             body.start = at;
         }
     }
-    (title, body, timeline)
+    Layout {
+        title,
+        body,
+        history,
+        timeline,
+    }
 }
 
 fn note(block: &str, tz: &TimeZone) -> Note {

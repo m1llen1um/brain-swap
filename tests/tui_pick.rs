@@ -472,6 +472,17 @@ fn created_card_appears_selected_in_focused_column() {
 }
 
 #[test]
+fn tui_created_card_records_created_in_focused_column() {
+    let fx = TuiFixture::new(Some("work_example"));
+    let (mut rt, _, _) = fx.runtime(80, 24);
+    dispatch_keys(&mut rt, &["l"]);
+    create_through_keys(&mut rt, "x");
+    let text = fs::read_to_string(fx.board_dir.join("W-13.md")).unwrap();
+    let tail = "\n## History\n\n- 2026-10-08T11:52:00+03:00 created in Doing\n\n## Timeline\n";
+    assert!(text.ends_with(tail), "{text}");
+}
+
+#[test]
 fn tui_creation_skips_past_hand_made_card() {
     let fx = TuiFixture::new(Some("hand_edit"));
     let (mut rt, _, _) = fx.runtime(80, 24);

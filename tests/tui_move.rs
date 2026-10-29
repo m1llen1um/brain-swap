@@ -5,6 +5,7 @@ mod common;
 use brain_swap::core::keys::KeyMap;
 use brain_swap::core::model::CardId;
 use brain_swap::tui::app::{App, Effect, Input, Mode, Selection};
+use common::bytes::with_history;
 use common::tui::{TuiFixture, key, press};
 use std::fs;
 
@@ -85,6 +86,21 @@ fn moved_card_stays_selected() {
     assert_eq!(rt.app().sel, sel(1, "W-11"));
     assert_eq!(rt.app().status, None);
     assert_eq!(rt.app().mode, Mode::Board);
+}
+
+#[test]
+fn tui_move_records_moved_in_history() {
+    let fx = TuiFixture::new(Some("work_example"));
+    let (mut rt, _, _) = fx.runtime(80, 24);
+    let path = fx.board_dir.join("W-11.md");
+    let before = fs::read_to_string(&path).unwrap();
+    rt.dispatch(Input::Key(key("L")));
+    let moved = before.replacen("column: Todo\n", "column: Doing\n", 1);
+    let line = "- 2026-10-08T11:52:00+03:00 moved Todo -> Doing";
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        with_history(&moved, &[line])
+    );
 }
 
 #[test]

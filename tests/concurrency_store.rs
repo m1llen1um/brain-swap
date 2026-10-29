@@ -126,6 +126,17 @@ fn parallel_parks_and_moves_lose_nothing() {
         let c = board.card(id(card)).unwrap();
         assert_eq!(c.notes.len(), notes(&dir, card));
         assert!(["Done", "Doing"].contains(&c.column.as_str()), "{c:?}");
+        // Every move that changed the column is recorded, in the order it happened.
+        let text = fs::read_to_string(dir.join(format!("{card}.md"))).unwrap();
+        let mut column = "Doing";
+        for (from, to) in text
+            .lines()
+            .filter_map(|l| l.split_once(" moved ")?.1.split_once(" -> "))
+        {
+            assert_eq!(from, column, "{text}");
+            column = to;
+        }
+        assert_eq!(column, c.column, "{text}");
     }
 }
 

@@ -96,6 +96,30 @@ pub struct Note {
     pub extra: Vec<String>,
 }
 
+/// One event of a card's `## History`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// Created in the column.
+    Created(String),
+    /// Moved from the first column to the second.
+    Moved(String, String),
+    Edited,
+    Trashed,
+    Restored,
+}
+
+impl fmt::Display for Event {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Event::Created(column) => write!(f, "created in {column}"),
+            Event::Moved(from, to) => write!(f, "moved {from} -> {to}"),
+            Event::Edited => write!(f, "edited"),
+            Event::Trashed => write!(f, "trashed"),
+            Event::Restored => write!(f, "restored"),
+        }
+    }
+}
+
 /// The values a new card file is rendered from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewCard {

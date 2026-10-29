@@ -2,7 +2,7 @@
 
 use crate::core::env::{Env, encode_file_name};
 use crate::core::error::{Error, Result};
-use crate::core::model::{Board, Card, CardId, NewCard, NewNote};
+use crate::core::model::{Board, Card, CardId, Event, NewCard, NewNote};
 use crate::core::template::Template;
 use crate::core::{board_file, card_file, failpoint, frontmatter, log, session};
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
@@ -251,7 +251,7 @@ pub struct Moved {
     pub changed: bool,
 }
 
-/// Moves card `id` to `column`, re-reading its file inside the lock.
+/// Moves card `id` to `column` and records the move, re-reading its file inside the lock.
 pub fn move_card(env: &Env, board: &Board, id: CardId, column: &str) -> Result<Moved> {
     let column = board.column(column)?;
     let lock = lock_board(env, &board.path)?;
@@ -273,18 +273,19 @@ pub fn move_card(env: &Env, board: &Board, id: CardId, column: &str) -> Result<M
             changed: false,
         });
     }
-    let after = card_file::set_column(&name, &before, column)?;
-    write_atomic(
-        env,
-        &path,
-        &after,
-        &|a| verify_move(&before, a, column),
-        None,
-    )?;
+    let moved = card_file::set_column(&name, &before, column)?;
+    let from = board.column(&card.column).unwrap_or(&card.column);
+    let event = Event::Moved(from.to_string(), column.to_string());
+    let line = card_file::history_line(&env.now, &event);
+    let a = card_file::append_history(&name, &moved, &line)?;
+    let verify = |after: &[u8]| {
+        verify_move(&before, &moved, column) && spliced(&moved, after, a.inserted.clone())
+    };
+    write_atomic(env, &path, &a.bytes, &verify, None)?;
     drop(lock);
     cleanup(env, &board.path);
     Ok(Moved {
-        card: parse(&after),
+        card: parse(&a.bytes),
         changed: true,
     })
 }
@@ -320,14 +321,18 @@ pub struct Parked {
     pub warnings: Vec<String>,
 }
 
-/// The verify step for park: `after` holds exactly one more note and equals `before` outside `inserted`.
-pub fn verify_park(before: &[u8], after: &[u8], inserted: Range<usize>) -> bool {
-    let notes = |b: &[u8]| card_file::note_blocks(&String::from_utf8_lossy(b)).len();
+/// `after` equals `before` outside `inserted`, the only bytes it adds.
+fn spliced(before: &[u8], after: &[u8], inserted: Range<usize>) -> bool {
     let (s, e) = (inserted.start, inserted.end);
     after.len() == before.len() + inserted.len()
         && after.get(..s) == before.get(..s)
         && after.get(e..) == before.get(s..)
-        && notes(after) == notes(before) + 1
+}
+
+/// The verify step for park: `after` holds exactly one more note and equals `before` outside `inserted`.
+pub fn verify_park(before: &[u8], after: &[u8], inserted: Range<usize>) -> bool {
+    let notes = |b: &[u8]| card_file::note_blocks(&String::from_utf8_lossy(b)).len();
+    spliced(before, after, inserted) && notes(after) == notes(before) + 1
 }
 
 /// Appends `note` to card `id` under the board lock, re-reading the file inside it.
@@ -367,7 +372,8 @@ pub struct Merged {
 
 /// Writes the editor's bytes `edited` over card `id`, merging what changed on disk since `c0`.
 /// The only store function that writes bytes it did not splice itself: the user's bytes, plus
-/// the note blocks parked meanwhile, plus the file's column line when only the file changed it.
+/// the note blocks parked meanwhile, plus the file's column line when only the file changed it,
+/// plus the history lines recorded meanwhile and an `edited` line stamped `env.now`.
 pub fn merge_edit(
     env: &Env,
     board: &Board,
@@ -414,8 +420,23 @@ pub fn merge_edit(
     let f_column = column(&f_text).filter(|c| {
         f != c0 && column(&text(edited)) == column(&c0_text) && Some(c) != column(&c0_text).as_ref()
     });
-    if !added.is_empty() || f_column.is_some() {
-        card_file::check_writable(&name, edited)?;
+    let mut history: Vec<String> = if f == c0 {
+        Vec::new()
+    } else {
+        let old = card_file::history_lines(&c0_text);
+        card_file::history_lines(&f_text)
+            .into_iter()
+            .filter(|l| !old.contains(l))
+            .map(String::from)
+            .collect()
+    };
+    let writable = card_file::check_writable(&name, edited);
+    if !added.is_empty() || f_column.is_some() || !history.is_empty() {
+        writable.clone()?;
+    }
+    // Read-only bytes with nothing to merge are written as saved, without an `edited` line.
+    if writable.is_ok() {
+        history.push(card_file::history_line(&env.now, &Event::Edited));
     }
     let mut out = edited.to_vec();
     for b in &added {
@@ -424,10 +445,13 @@ pub fn merge_edit(
     if let Some(c) = &f_column {
         out = frontmatter::set(&out, "column", c)?;
     }
+    for line in &history {
+        out = card_file::append_history(&name, &out, line)?.bytes;
+    }
     let lf = |s: &str| s.replace("\r\n", "\n");
     let verify = |b: &[u8]| {
         let t = lf(&text(b));
-        added.iter().all(|a| t.contains(&lf(a)))
+        added.iter().chain(&history).all(|a| t.contains(&lf(a)))
     };
     write_atomic(env, &path, &out, &verify, Some("edit:after_tmp"))?;
     drop(lock);

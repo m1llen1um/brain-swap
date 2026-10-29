@@ -9,6 +9,7 @@ use brain_swap::tui::app::Input;
 use brain_swap::tui::editor::{Launcher, ProcessLauncher};
 use brain_swap::tui::runtime::Runtime;
 use brain_swap::tui::{gate, prepare};
+use common::bytes::with_history;
 use common::sound::assert_board_sound;
 use common::spawn::{Scenario, command};
 use common::tui::{
@@ -114,9 +115,11 @@ fn ts12_1_edit_after_tmp_crash_leaves_card_sound() {
     assert_eq!(ids(&fx), ["W-9", "W-11", "W-12"]);
     assert_board_sound(&fx.env, &fx.board(), &[12]);
     let temp = fx.board_dir.join(format!(".W-12.md.bs-tmp-{pid}"));
+    // The child stamps in its scenario's UTC.
+    let line = "- 2026-10-08T08:52:00+00:00 edited";
     assert_eq!(
         fs::read_to_string(temp).unwrap(),
-        format!("{edited}{block}")
+        with_history(&format!("{edited}{block}"), &[line])
     );
     assert!(
         fx.home
@@ -138,7 +141,11 @@ fn ts12_1_edit_after_crash_succeeds_without_failpoint() {
     // The parked note is the board's newest, so start-up selects W-12.
     assert_eq!(rt.app().sel.card.unwrap().to_string(), "W-12");
     rt.dispatch(Input::Key(key("e")));
-    assert_eq!(fs::read_to_string(&card).unwrap(), parked.replace(V13, V14));
+    let line = "- 2026-10-08T11:52:00+03:00 edited";
+    assert_eq!(
+        fs::read_to_string(&card).unwrap(),
+        with_history(&parked.replace(V13, V14), &[line])
+    );
     assert!(parked.contains("- Doing: parked mid-edit\n"), "{parked}");
     assert!(fx.board_dir.join(format!(".W-12.md.bs-tmp-{pid}")).exists());
     assert!(fx.board().warnings.is_empty());

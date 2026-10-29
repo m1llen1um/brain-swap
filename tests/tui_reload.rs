@@ -122,6 +122,18 @@ fn card_moved_by_hand_stays_selected() {
 }
 
 #[test]
+fn hand_edit_records_no_event_on_reload() {
+    let fx = work_example();
+    let mut rt = runtime_at(&fx, sel(1, Some(12)));
+    edit(&fx, "W-12.md", "column: Doing", "column: Done");
+    edit(&fx, "W-12.md", "# migrate invoices to v13", "# migrate");
+    let hand = fs::read(fx.board_dir.join("W-12.md")).unwrap();
+    rt.tick();
+    assert_eq!(rt.app().selected_card().unwrap().title, "migrate");
+    assert_eq!(fs::read(fx.board_dir.join("W-12.md")).unwrap(), hand);
+}
+
+#[test]
 fn ts7_4_vanished_card_selects_nearest_in_column() {
     let fx = TuiFixture::new(None);
     for (id, at) in [("W-3", "10:20"), ("W-2", "10:10"), ("W-1", "10:00")] {

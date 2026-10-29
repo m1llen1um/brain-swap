@@ -10,11 +10,12 @@ use brain_swap::tui::Prepared;
 use brain_swap::tui::app::{App, Effect, Input, Mode, Outcome, Selection, update};
 use brain_swap::tui::editor::editor_argv;
 use brain_swap::tui::runtime::Runtime;
+use common::bytes::with_history;
 use common::env::core_env;
 use common::spawn::{Scenario, brain_swap};
 use common::tui::{
-    FakeGuard, FakeLauncher, NOW, TuiFixture, fake_runtime_with, key, no_runner, press, rows,
-    scripted_editor,
+    FakeClock, FakeGuard, FakeLauncher, NOW, TuiFixture, fake_runtime_with, key, no_runner, press,
+    rows, scripted_editor,
 };
 use ratatui::backend::{Backend, TestBackend};
 use std::fs;
@@ -28,6 +29,11 @@ const W12: CardId = CardId {
 
 fn work_example() -> TuiFixture {
     TuiFixture::new(Some("work_example"))
+}
+
+/// `text`, a card without history, after the `edited` line at `NOW` is recorded.
+fn stamped(text: &str) -> String {
+    with_history(text, &[&format!("- {NOW} edited")])
 }
 
 /// `W-12.md` with the title `migrate invoices to v14`.
@@ -110,7 +116,10 @@ fn saved_edit_is_written_to_card() {
     let fx = work_example();
     let e = edited(&fx);
     let (rt, _) = edit_title(&fx);
-    assert_eq!(fs::read_to_string(fx.board_dir.join("W-12.md")).unwrap(), e);
+    assert_eq!(
+        fs::read_to_string(fx.board_dir.join("W-12.md")).unwrap(),
+        stamped(&e)
+    );
     let app = rt.app();
     assert_eq!(
         app.board.card(W12).unwrap().title,
@@ -131,6 +140,41 @@ fn saved_edit_is_written_to_card() {
         }
     );
     assert_eq!(app.mode, Mode::Board);
+}
+
+#[test]
+fn edited_line_is_stamped_when_the_editor_exits() {
+    let fx = work_example();
+    let e = edited(&fx);
+    let want = with_history(&e, &["- 2026-10-08T11:57:00+03:00 edited"]);
+    let slot: std::rc::Rc<std::cell::RefCell<Option<FakeClock>>> = Default::default();
+    let clock = slot.clone();
+    let launcher = FakeLauncher::new(Some(0), move |copy| {
+        let clock = clock.borrow();
+        let mut now = clock.as_ref().unwrap().0.borrow_mut();
+        *now = now.checked_add(jiff::SignedDuration::from_mins(5)).unwrap();
+        fs::write(copy, &e).unwrap();
+    });
+    let prepared = Prepared {
+        app: app(&fx),
+        config: Some(config::load(&fx.env).unwrap().config),
+        templates: Vec::new(),
+    };
+    let (mut rt, _, events) = fake_runtime_with(
+        &fx.env,
+        prepared,
+        80,
+        24,
+        Box::new(launcher),
+        FakeGuard::default(),
+        no_runner(),
+    );
+    *slot.borrow_mut() = Some(events.clock.clone());
+    rt.dispatch(Input::Key(key("e")));
+    assert_eq!(
+        fs::read_to_string(fx.board_dir.join("W-12.md")).unwrap(),
+        want
+    );
 }
 
 #[test]
@@ -166,7 +210,7 @@ fn note_parked_in_process_during_edit_is_kept() {
     rt.dispatch(Input::Key(key("e")));
     assert_eq!(
         fs::read_to_string(fx.board_dir.join("W-12.md")).unwrap(),
-        format!("{e}{block}")
+        stamped(&format!("{e}{block}"))
     );
 }
 
@@ -436,7 +480,7 @@ fn note_parked_mid_edit_survives() {
     let rt = scripted(&fx, &[PARK], &e);
     let text = fs::read_to_string(fx.board_dir.join("W-12.md")).unwrap();
     let block = text
-        .strip_prefix(e.as_str())
+        .strip_prefix(stamped(&e).as_str())
         .expect("bytes outside the note");
     assert!(block.starts_with("\n### "), "{block}");
     assert_eq!(block.matches("### ").count(), 1);
@@ -459,7 +503,15 @@ fn file_column_change_mid_edit_is_kept() {
         .replace("the SQL only.", "the SQL and the deploy list.");
     scripted(&fx, &["@BS@ move W-12 Done"], &e);
     let text = fs::read_to_string(fx.board_dir.join("W-12.md")).unwrap();
-    assert_eq!(text, e.replace("column: Doing", "column: Done"));
+    // The CLI stamps in its scenario's UTC, the TUI in the fixture's +03:00: the same second.
+    let lines = [
+        "- 2026-10-08T08:52:00+00:00 moved Doing -> Done",
+        &format!("- {NOW} edited"),
+    ];
+    assert_eq!(
+        text,
+        with_history(&e.replace("column: Doing", "column: Done"), &lines)
+    );
 }
 
 #[test]
@@ -623,7 +675,7 @@ fn parks_while_tui_editor_open_survive_save() {
     ];
     let mut rt = scripted(&fx, &steps, &e);
     rt.tick();
-    assert_eq!(read(&fx, "W-12.md"), e + &block("twelve", tmp));
+    assert_eq!(read(&fx, "W-12.md"), stamped(&(e + &block("twelve", tmp))));
     assert_eq!(read(&fx, "W-11.md"), w11 + &block("eleven", tmp));
     assert_eq!(notes(&rt, W12), 3);
     assert_eq!(notes(&rt, W11), 1);

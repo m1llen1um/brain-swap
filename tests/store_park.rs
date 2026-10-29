@@ -12,6 +12,7 @@ use brain_swap::core::error::Error;
 use brain_swap::core::model::{Board, Card, CardId, NewNote};
 use brain_swap::core::store::{park, temp_path, verify_park};
 use brain_swap::core::time::parse_stamp;
+use common::bytes::with_history;
 use common::env::core_env;
 use jiff::tz::TimeZone;
 
@@ -89,6 +90,26 @@ fn park_appends_only_to_timeline() {
         (&a.title, &a.column, &a.body),
         (&b.title, &b.column, &b.body)
     );
+}
+
+#[test]
+fn park_lands_at_timeline_end_and_leaves_history_unchanged() {
+    let (_tmp, env, board) = copy();
+    let p = path(&board, "W-12");
+    let created = "- 2026-10-08T10:02:11+03:00 created in Todo";
+    let before = with_history(&fs::read_to_string(&p).unwrap(), &[created]);
+    fs::write(&p, &before).unwrap();
+    let n = note("switched to v13");
+    park(&env, &board, id("W-12"), &n).unwrap();
+    let block = render_note(&n, "\n").0;
+    assert_eq!(fs::read_to_string(&p).unwrap(), format!("{before}{block}"));
+    // Without a timeline, the one park adds goes after the history.
+    let before = format!("# x\n\n## History\n\n{created}\n");
+    fs::write(&p, &before).unwrap();
+    park(&env, &board, id("W-12"), &n).unwrap();
+    let after = fs::read_to_string(&p).unwrap();
+    assert_eq!(after, format!("{before}\n## Timeline\n{block}"));
+    assert_eq!(card(after.as_bytes()).notes.len(), 1);
 }
 
 #[test]

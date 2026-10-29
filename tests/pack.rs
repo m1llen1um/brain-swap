@@ -864,6 +864,8 @@ fn bs_card_heredoc_creates_card_and_links_session() {
         1,
         "{text}"
     );
+    let created = "\n## History\n\n- 2026-10-08T08:12:00+00:00 created in Todo\n\n## Timeline\n";
+    assert!(text.ends_with(created), "{text}");
     let (_, ctx, _) = env.run_sh(&format!("brain-swap context --session {SESSION_A}"), "");
     assert!(ctx.lines().any(|l| l == "reference: W-12"), "{ctx}");
 }
@@ -903,9 +905,13 @@ fn move_line_command_moves_the_card() {
     assert_eq!(code, 0, "{err}");
     assert_eq!(out, "moved W-12 to Doing\n");
     let (_, after, _) = env.run_sh("cat boards/work/W-12.md", "");
+    let created = "- 2026-10-08T08:12:00+00:00 created in Todo\n";
+    let moved = "- 2026-10-08T08:12:00+00:00 moved Todo -> Doing\n";
     assert_eq!(
         after,
-        before.replacen("column: Todo\n", "column: Doing\n", 1)
+        before
+            .replacen("column: Todo\n", "column: Doing\n", 1)
+            .replacen(created, &format!("{created}{moved}"), 1)
     );
     assert_ne!(after, before);
 }

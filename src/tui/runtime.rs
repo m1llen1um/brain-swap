@@ -196,6 +196,7 @@ impl<B: Backend> Runtime<B> {
                         &self.editor,
                         &mut *self.parts.launcher,
                         &mut *self.parts.guard,
+                        &*self.parts.clock,
                     );
                     // After `guard.enter()`: the editor drew over the screen, repaint it fully.
                     let _ = self.terminal.clear();

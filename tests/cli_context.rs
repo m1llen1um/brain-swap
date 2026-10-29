@@ -6,6 +6,7 @@ use brain_swap::core::env::Env;
 use brain_swap::core::model::{CardId, SessionRef};
 use brain_swap::core::session::write_reference;
 use brain_swap::core::time::parse_stamp;
+use common::bytes::with_history;
 use common::cli::Sandbox;
 use jiff::tz::TimeZone;
 use std::collections::BTreeMap;
@@ -74,6 +75,32 @@ fn context_with_reference_and_note() {
     refer(&mut s, UUID, "W-12", "work");
     let out = context(&s, &["context", "--session", UUID]);
     insta::assert_snapshot!(s.redact(&out));
+}
+
+/// Gives `card` on board `work` a `## History` section of two events.
+fn add_history(s: &Sandbox, card: &str) {
+    let path = s.root().join(format!("boards/work/{card}.md"));
+    let lines = [
+        "- 2026-10-08T10:02:11+03:00 created in Todo",
+        "- 2026-10-08T10:30:00+03:00 moved Todo -> Doing",
+    ];
+    let text = with_history(&fs::read_to_string(&path).unwrap(), &lines);
+    fs::write(path, text).unwrap();
+}
+
+#[test]
+fn context_output_is_the_same_with_history() {
+    let mut s = sandbox();
+    refer(&mut s, UUID, "W-12", "work");
+    let runs = [
+        &["context", "--session", UUID][..],
+        &["--json", "context", "--session", UUID],
+        &["context"],
+    ];
+    let without: Vec<String> = runs.iter().map(|a| context(&s, a)).collect();
+    add_history(&s, "W-12");
+    let with: Vec<String> = runs.iter().map(|a| context(&s, a)).collect();
+    assert_eq!(with, without);
 }
 
 #[test]
