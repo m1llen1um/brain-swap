@@ -2,4 +2,4 @@
 source: tests/cli_jump.rs
 expression: out
 ---
-{"v":1,"status":"live","pane":"w4V:p9","cwd":"/home/smilen/Work/ati.billing","focused":"tab"}
+{"v":1,"status":"live","pane":"w4V:p3","cwd":"/work/a","focused":"tab"}

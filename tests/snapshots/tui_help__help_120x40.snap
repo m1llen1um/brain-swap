@@ -9,8 +9,8 @@ expression: "rows(&buf).join(\"\\n\")"
  right         l, right
  move_left     H
  move_right    L
- open          o
- jump          enter
+ open          o, enter
+ resume        r
  new           n
  edit          e
  switch_board  b

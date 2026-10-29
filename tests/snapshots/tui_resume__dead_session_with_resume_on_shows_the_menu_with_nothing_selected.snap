@@ -1,0 +1,8 @@
+---
+source: tests/tui_resume.rs
+expression: "rows(&buf).join(\"\\n\")"
+---
+ resume W-12 migrate invoices to v13 in:
+ new pane
+ new tab
+ new workspace

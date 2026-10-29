@@ -70,7 +70,7 @@ pub fn hint_line(keys: &KeyMap) -> String {
         (Action::Up, "newer"),
         (Action::ScrollDown, "down"),
         (Action::ScrollUp, "up"),
-        (Action::Jump, "jump"),
+        (Action::Resume, "resume"),
         (Action::Edit, "edit"),
         (Action::Help, "help"),
         (Action::Quit, "back"),

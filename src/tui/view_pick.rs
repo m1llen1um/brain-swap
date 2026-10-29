@@ -1,4 +1,4 @@
-//! The template, board and column pickers.
+//! The template, board and column pickers and the resume menu.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -6,7 +6,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 
-use super::app::{App, MenuPurpose, Mode, column_index, create_column};
+use super::app::{App, MenuPurpose, Mode, RESUME_MENU, column_index, create_column};
 
 /// The title, then ` <hotkey>  <name>` per template; the selected row starts `>`, reversed.
 pub fn draw_templates(frame: &mut Frame, area: Rect, app: &App) {
@@ -94,6 +94,24 @@ pub fn draw_columns(frame: &mut Frame, area: Rect, app: &App) {
         };
         let note = if Some(i) == current { " (current)" } else { "" };
         lines.push(Line::styled(format!("{mark}{name}{note}"), style));
+    }
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// ` resume <ID> <title> in:`, then one row per place; only a selected row starts `>`, reversed.
+pub fn draw_resume(frame: &mut Frame, area: Rect, app: &App) {
+    let Mode::ResumeMenu { card, sel, .. } = &app.mode else {
+        return;
+    };
+    let title = app.board.card(*card).map_or("", |c| c.title.as_str());
+    let mut lines = vec![Line::from(format!(" resume {card} {title} in:"))];
+    for (i, (_, name)) in RESUME_MENU.iter().enumerate() {
+        let (mark, style) = if Some(i) == *sel {
+            ('>', Style::default().add_modifier(Modifier::REVERSED))
+        } else {
+            (' ', Style::default())
+        };
+        lines.push(Line::styled(format!("{mark}{name}"), style));
     }
     frame.render_widget(Paragraph::new(lines), area);
 }

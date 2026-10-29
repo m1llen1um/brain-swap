@@ -135,6 +135,18 @@ fn ts12_2_usage_guide_commands_parse() {
 }
 
 #[test]
+fn usage_guide_tells_how_to_update_a_config_that_binds_jump() {
+    let guide = usage();
+    for word in [
+        "key config: jump: unknown action",
+        "replace `jump = \"enter\"` with `resume = \"r\"`",
+        "`open = [\"o\", \"enter\"]`",
+    ] {
+        assert!(guide.contains(word), "usage guide lacks {word}");
+    }
+}
+
+#[test]
 fn ts12_2_readme_cheat_sheet_links_usage_guide() {
     let sheet = section("## Cheat sheet");
     for word in [

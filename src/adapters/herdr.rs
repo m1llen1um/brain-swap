@@ -5,6 +5,7 @@ use crate::core::env::Env;
 use crate::core::model::{HerdrPlace, Place};
 use serde_json::Value;
 use std::cell::Cell;
+use std::path::Path;
 use std::time::Duration;
 
 /// The timeout every herdr call asks for.
@@ -239,6 +240,12 @@ pub fn locate(place: &Place, env: &Env, runner: &dyn Runner) -> PaneStatus {
     let Some(p) = PaneJson::from_response(&v) else {
         return PaneStatus::HerdrError("pane get: unreadable answer".into());
     };
+    // The pane runs another session than the note's, or none: search as for a moved pane.
+    if let Some(s) = &place.session
+        && p.session() != Some(s)
+    {
+        return find_session(s, runner).map_or_else(|e| e, PaneStatus::Moved);
+    }
     let or = |live: Option<&str>, stored: &Option<String>| {
         live.or(stored.as_deref()).unwrap_or_default().to_string()
     };
@@ -282,6 +289,89 @@ pub fn focus(p: &LivePane, runner: &dyn Runner) -> Result<Focused, FocusError> {
         return Ok(Focused::Tab);
     }
     Err(FocusError::Failed)
+}
+
+/// Where `start` opens its pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// A split to the right of the focused pane of the focused workspace.
+    Pane,
+    /// A new tab in the focused workspace.
+    Tab,
+    /// A new workspace.
+    Workspace,
+}
+
+/// One call of `start`: its answer (null when not JSON), else `<command>: <why>`.
+fn call(runner: &dyn Runner, args: &[&str]) -> Result<Value, String> {
+    let why = match runner.run(args, CALL_TIMEOUT).outcome {
+        RunOutcome::Exited {
+            code: Some(0),
+            stdout,
+            ..
+        } => return Ok(serde_json::from_str(&stdout).unwrap_or_default()),
+        RunOutcome::TimedOut => "not responding".into(),
+        RunOutcome::SpawnFailed(msg) => msg,
+        RunOutcome::Exited { stderr, .. } => error_code(&stderr)
+            .or_else(|| {
+                stderr
+                    .lines()
+                    .find(|l| !l.trim().is_empty())
+                    .map(Into::into)
+            })
+            .unwrap_or_else(|| "failed".into()),
+    };
+    Err(format!("{} {}: {why}", args[0], args[1]))
+}
+
+/// The ID of the focused workspace or pane in the answer to `workspace list` or `pane list`.
+fn focused(runner: &dyn Runner, args: &[&str]) -> Result<String, String> {
+    let kind = args[0];
+    let v = call(runner, args)?;
+    let list = v
+        .pointer(&format!("/result/{kind}s"))
+        .and_then(Value::as_array);
+    let mut all = list.into_iter().flatten().filter(|x| x["focused"] == true);
+    let id = all.find_map(|x| x[format!("{kind}_id")].as_str());
+    id.map(String::from)
+        .ok_or_else(|| format!("{kind} list: nothing focused"))
+}
+
+/// Opens a focused pane in `cwd` at `target` (a new workspace is labelled `label`) and runs
+/// `command` in it, within a budget of its own; a create is never retried. `Err` names the
+/// call that failed and why.
+pub fn start(
+    target: Target,
+    cwd: &Path,
+    label: &str,
+    command: &str,
+    runner: &dyn Runner,
+) -> Result<(), String> {
+    let runner = &Budget::new(runner, BUDGET);
+    let (ws, pane);
+    let (mut args, at) = match target {
+        Target::Pane => {
+            ws = focused(runner, &["workspace", "list"])?;
+            pane = focused(runner, &["pane", "list", "--workspace", &ws])?;
+            let split = vec!["pane", "split", &pane, "--direction", "right"];
+            (split, "/result/pane/pane_id")
+        }
+        Target::Tab => {
+            ws = focused(runner, &["workspace", "list"])?;
+            let tab = vec!["tab", "create", "--workspace", &ws];
+            (tab, "/result/root_pane/pane_id")
+        }
+        Target::Workspace => {
+            let new = vec!["workspace", "create", "--label", label];
+            (new, "/result/root_pane/pane_id")
+        }
+    };
+    let cwd = cwd.to_string_lossy();
+    args.extend(["--cwd", &cwd, "--focus"]);
+    let answer = call(runner, &args)?;
+    let new = answer.pointer(at).and_then(Value::as_str);
+    let new = new.ok_or_else(|| format!("{} {}: unreadable answer", args[0], args[1]))?;
+    call(runner, &["pane", "run", new, command]).map(|_| ())
 }
 
 /// The key binding with `command` as a TOML basic string.

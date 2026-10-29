@@ -9,7 +9,7 @@ Three agents running. You return to one and reread the scrollback: what was I do
 - Boards are plain markdown folders you own (e.g. work, home, personal).
 - Vim-like keys, every binding configurable.
 - Optional Claude Code commands: `/bs-card`, `/bs-park`, `/bs-back`, `/bs-link`.
-- Optional herdr integration: open the board with a key, jump from a card to its pane.
+- Optional herdr integration: open the board with a key, jump from a card to its Claude Code session, or resume the session in a new pane when it has ended.
 
 Written in Rust, one binary that is both the board (run `brain-swap` with no arguments) and the CLI. Feature candidates are in [roadmap/](roadmap/README.md).
 
@@ -33,7 +33,7 @@ In a shell:
 - `brain-swap restore W-1 Doing` brings a deleted card back from the trash.
 - `brain-swap link W-1 --session <id>` links a session to a card.
 
-Board keys: `hjkl` move, `H` `L` move card, `o` open, `enter` jump, `n` new, `e` edit, `d` delete, `t` trash, `b` board, `?` help, `q` quit.
+Board keys: `hjkl` move, `H` `L` move card, `o` `enter` open, `r` jump to or resume the session, `n` new, `e` edit, `d` delete, `t` trash, `b` board, `?` help, `q` quit. Resuming an ended session is off until `claude_resume = true` is set at the top of the config.
 
 The full guide with examples is [docs/usage.md](docs/usage.md).
 
@@ -126,7 +126,7 @@ width = "90%"
 height = "90%"
 ```
 
-Outside herdr everything works except the jump from a card to its pane.
+Outside herdr everything works except jumping to or resuming a card's session.
 
 ## Upgrade
 

@@ -2,11 +2,11 @@
 
 ## Problem
 
-When the jump cannot focus a pane (outside herdr, no pane recorded, pane closed, herdr not responding), it shows the working directory of the note. The user then has to select and copy that path by hand to open a session there.
+When `r` or `jump` cannot focus a pane (outside herdr, no session to resume, session not running with resume off, herdr not responding), it shows the working directory of the note. The user then has to select and copy that path by hand to open a session there.
 
 ## Proposal
 
-In that fallback, Enter also copies the working directory to the clipboard, and the message says so.
+In that fallback, `r` also copies the working directory to the clipboard, and the message says so.
 
 ## Open questions
 

@@ -19,7 +19,8 @@ use super::Prepared;
 use super::app::{App, Effect, Input, Mode, Outcome, update};
 use super::editor::{Launcher, edit_card};
 use super::view_frame;
-use crate::adapters::herdr::{BUDGET, Budget, FocusError, PaneStatus, focus, locate};
+use crate::adapters::claude::resume_command;
+use crate::adapters::herdr::{BUDGET, Budget, FocusError, PaneStatus, focus, locate, start};
 use crate::adapters::runner::Runner;
 use crate::core::board;
 use crate::core::env::Env;
@@ -90,16 +91,38 @@ pub struct Parts {
     pub runner: Box<dyn Runner>,
 }
 
-/// Locates `card.notes[note]` and focuses its pane within one budget.
-pub fn run_jump(env: &Env, card: &Card, note: usize, runner: &dyn Runner) -> Outcome {
+/// The resume key on `card.notes[note]`: outside herdr, or for a note without a pane or a
+/// valid session, says so with no herdr call; else locates the session and focuses it within
+/// one budget. A dead session gives the hint when `resume` is off, else the menu once its
+/// folder is known to exist.
+pub fn run_resume(
+    env: &Env,
+    card: &Card,
+    note: usize,
+    resume: bool,
+    runner: &dyn Runner,
+) -> Outcome {
     let place = &card.notes[note].place;
     let cwd = place.cwd.clone();
+    if !env.herdr_active() {
+        return Outcome::NotJumped(PaneStatus::OutsideHerdr, cwd);
+    }
+    let valid = place.session.as_deref().and_then(resume_command).is_some();
+    if place.herdr.is_none() || !valid {
+        return Outcome::NoSession(cwd);
+    }
     let budget = Budget::new(runner, BUDGET);
     match locate(place, env, &budget) {
         PaneStatus::Live(p) | PaneStatus::Moved(p) => match focus(&p, &budget) {
             Ok(_) => Outcome::Jumped,
             Err(FocusError::Failed) => Outcome::FocusFailed(p.pane, cwd),
             Err(FocusError::NotResponding) => Outcome::NotJumped(PaneStatus::NotResponding, cwd),
+        },
+        PaneStatus::Closed if !resume => Outcome::ResumeOff(env.config_file(), cwd),
+        PaneStatus::Closed => match cwd {
+            Some(dir) if dir.is_dir() => Outcome::Dead(card.id, note),
+            Some(dir) => Outcome::FolderGone(dir),
+            None => Outcome::NoSession(None),
         },
         status => Outcome::NotJumped(status, cwd),
     }
@@ -132,6 +155,8 @@ pub struct Runtime<B: Backend> {
     parts: Parts,
     env: Env,
     editor: String,
+    /// `claude_resume` of the config.
+    resume: bool,
     templates: Vec<Template>,
     print: Fingerprint,
     scans: u64,
@@ -150,6 +175,7 @@ impl<B: Backend> Runtime<B> {
             parts,
             env,
             templates: prepared.templates,
+            resume: prepared.config.as_ref().is_some_and(|c| c.claude_resume),
             editor: prepared.config.map(|c| c.editor).unwrap_or_default(),
         }
     }
@@ -280,15 +306,36 @@ impl<B: Backend> Runtime<B> {
                     };
                     self.dispatch(input);
                 }
-                Effect::Jump(id, note) => {
+                Effect::Resume(id, note) => {
                     // One frame first, so `jumping...` shows while herdr answers.
                     let _ = self.draw();
                     let Some(card) = self.app.board.card(id) else {
                         continue;
                     };
-                    let outcome = run_jump(&self.env, card, note, &*self.parts.runner);
+                    let outcome =
+                        run_resume(&self.env, card, note, self.resume, &*self.parts.runner);
                     // Focus first, then exit: `Jumped` quits through the quit path,
                     // and `run` restores once on the way to exit 0; any other outcome never restores.
+                    if let Some(code) = self.dispatch(Input::Done(outcome)) {
+                        return Some(code);
+                    }
+                }
+                // Runs in the pane the create answer names, never the board's own.
+                Effect::ResumeIn(id, note, target) => {
+                    let _ = self.draw();
+                    let place = self.app.board.card(id).and_then(|c| c.notes.get(note));
+                    let Some((cwd, command)) = place.and_then(|n| {
+                        let command = resume_command(n.place.session.as_deref()?)?;
+                        Some((n.place.cwd.as_ref()?, command))
+                    }) else {
+                        continue;
+                    };
+                    let label = id.to_string();
+                    let outcome = match start(target, cwd, &label, &command, &*self.parts.runner) {
+                        Ok(()) => Outcome::Jumped,
+                        Err(e) => Outcome::Failed(format!("resume failed: {e}")),
+                    };
+                    // As after a jump: every herdr call comes before the restore.
                     if let Some(code) = self.dispatch(Input::Done(outcome)) {
                         return Some(code);
                     }

@@ -4,13 +4,20 @@ use std::path::PathBuf;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use crate::adapters::herdr::PaneStatus;
+use crate::adapters::herdr::{PaneStatus, Target};
 use crate::core::keys::{Action, Key, KeyContext, KeyMap, KeyPress};
 use crate::core::model::{Board, BoardMeta, Card, CardId};
 use crate::core::time::Stamp;
 
 /// Lines `scroll_down` and `scroll_up` move the Detail body.
 pub const SCROLL_STEP: u16 = 10;
+
+/// The rows of the resume menu, in order.
+pub const RESUME_MENU: [(Target, &str); 3] = [
+    (Target::Pane, "new pane"),
+    (Target::Tab, "new tab"),
+    (Target::Workspace, "new workspace"),
+];
 
 /// The card body without its leading and trailing blank lines.
 pub fn body_lines(body: &str) -> Vec<&str> {
@@ -85,6 +92,14 @@ pub enum Mode {
         sel: usize,
         back: Box<Mode>,
     },
+    /// Where to resume the dead session of the card's note; `sel` indexes `RESUME_MENU`, none
+    /// at first.
+    ResumeMenu {
+        card: CardId,
+        note: usize,
+        sel: Option<usize>,
+        back: Box<Mode>,
+    },
     ConfigError(String),
 }
 
@@ -111,9 +126,18 @@ pub enum Outcome {
     Edited(CardId),
     Restored(CardId),
     Failed(String),
+    /// Focused a live session or resumed one; the TUI quits.
     Jumped,
     NotJumped(PaneStatus, Option<PathBuf>),
     FocusFailed(String, Option<PathBuf>),
+    /// The note has no valid session or no herdr pane; its folder.
+    NoSession(Option<PathBuf>),
+    /// The session is dead and resume is off: the config file to turn it on in, the folder.
+    ResumeOff(PathBuf, Option<PathBuf>),
+    /// The session of the card's note is dead, resume is on and its folder exists.
+    Dead(CardId, usize),
+    /// The dead session's folder no longer exists.
+    FolderGone(PathBuf),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,7 +151,9 @@ pub enum Effect {
     Edit(CardId),
     LoadBoard(String),
     /// The card and the index into its `notes`.
-    Jump(CardId, usize),
+    Resume(CardId, usize),
+    /// Resumes the dead session of the card's note at the target.
+    ResumeIn(CardId, usize, Target),
     Trash(CardId),
     LoadTrash,
     Restore(CardId, String),
@@ -287,10 +313,12 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
         }
         Input::Reloaded(board) if board.name == app.board.name => {
             reload(app, board);
-            // A Detail, shown or behind Help or the delete confirmation, keeps its note clamped,
-            // or leaves when its card is gone; so does a confirmation over the board.
+            // A Detail, shown or behind Help, the delete confirmation or the resume menu, keeps
+            // its note clamped, or leaves when its card is gone; so do those over the board.
             let detail = match &mut app.mode {
-                Mode::Help { back } | Mode::DeleteConfirm { back, .. } => &mut **back,
+                Mode::Help { back }
+                | Mode::DeleteConfirm { back, .. }
+                | Mode::ResumeMenu { back, .. } => &mut **back,
                 m => m,
             };
             if let Mode::Detail { card, note, .. } = detail {
@@ -299,7 +327,7 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
                     None => app.mode = Mode::Board,
                 }
             }
-            if let Mode::DeleteConfirm { card, .. } = app.mode
+            if let Mode::DeleteConfirm { card, .. } | Mode::ResumeMenu { card, .. } = app.mode
                 && app.board.card(card).is_none()
             {
                 app.mode = Mode::Board;
@@ -335,14 +363,26 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             return Vec::new();
         }
         Input::Done(Outcome::Jumped) => return vec![Effect::Quit],
-        // Over the mode the jump started from, the card from Detail or the selection.
-        Input::Done(outcome @ (Outcome::NotJumped(..) | Outcome::FocusFailed(..))) => {
+        // Over the mode the resume started from.
+        Input::Done(Outcome::Dead(card, note)) => {
             app.status = None;
-            let card = match app.mode {
-                Mode::Detail { card, .. } => Some(card),
-                _ => app.sel.card,
+            app.mode = Mode::ResumeMenu {
+                card,
+                note,
+                sel: None,
+                back: Box::new(app.mode.clone()),
             };
-            if let Some(text) = card.and_then(|c| jump_message(&outcome, c)) {
+            return Vec::new();
+        }
+        Input::Done(
+            outcome @ (Outcome::NotJumped(..)
+            | Outcome::FocusFailed(..)
+            | Outcome::NoSession(_)
+            | Outcome::ResumeOff(..)
+            | Outcome::FolderGone(_)),
+        ) => {
+            app.status = None;
+            if let Some(text) = resume_message(&outcome) {
                 app.mode = Mode::Message {
                     text,
                     back: Box::new(app.mode.clone()),
@@ -530,8 +570,8 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             app.mode = Mode::Board;
             Vec::new()
         }
-        // Board targets the jump note, Detail the note shown; no card, no jump.
-        (Mode::Board | Mode::Detail { .. }, Some(Action::Jump)) => {
+        // Board targets the jump note, Detail the note shown; no card, no resume.
+        (Mode::Board | Mode::Detail { .. }, Some(Action::Resume)) => {
             let target = match &app.mode {
                 &Mode::Detail { card, note, .. } => app
                     .board
@@ -542,7 +582,7 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             match target {
                 Some((card, Some(note))) => {
                     app.status = Some("jumping...".into());
-                    vec![Effect::Jump(card, note)]
+                    vec![Effect::Resume(card, note)]
                 }
                 Some((_, None)) => {
                     app.mode = Mode::Message {
@@ -628,6 +668,37 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             app.mode = (**back).clone();
             effects
         }
+        // The first up or down selects a row; confirm acts only on a selected one.
+        (Mode::ResumeMenu { .. }, Some(a @ (Action::Up | Action::Down))) => {
+            if let Mode::ResumeMenu { sel, .. } = &mut app.mode {
+                *sel = Some(match (a, *sel) {
+                    (_, None) => 0,
+                    (Action::Up, Some(i)) => i.saturating_sub(1),
+                    (_, Some(i)) => (i + 1).min(RESUME_MENU.len() - 1),
+                });
+            }
+            Vec::new()
+        }
+        (
+            Mode::ResumeMenu {
+                card,
+                note,
+                sel,
+                back,
+            },
+            Some(a @ (Action::Confirm | Action::Cancel)),
+        ) => {
+            let effects = match (a, sel) {
+                (Action::Confirm, None) => return Vec::new(),
+                (Action::Confirm, Some(i)) => {
+                    app.status = Some("resuming...".into());
+                    vec![Effect::ResumeIn(*card, *note, RESUME_MENU[*i].0)]
+                }
+                _ => Vec::new(),
+            };
+            app.mode = (**back).clone();
+            effects
+        }
         (Mode::Board | Mode::Detail { .. } | Mode::Trash { .. }, Some(Action::Help)) => {
             app.mode = Mode::Help {
                 back: Box::new(app.mode.clone()),
@@ -638,8 +709,9 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
     }
 }
 
-/// The Message of a failed jump, one item per line; `None` for a jump that worked.
-pub fn jump_message(outcome: &Outcome, card: CardId) -> Option<String> {
+/// The Message of a resume that neither jumped nor reached the menu, one item per line;
+/// `None` for any other outcome.
+pub fn resume_message(outcome: &Outcome) -> Option<String> {
     let (first, cwd) = match outcome {
         Outcome::NotJumped(status, cwd) => {
             let first = match status {
@@ -653,12 +725,16 @@ pub fn jump_message(outcome: &Outcome, card: CardId) -> Option<String> {
             (first, cwd)
         }
         Outcome::FocusFailed(pane, cwd) => (format!("focus failed: {pane}"), cwd),
+        Outcome::NoSession(cwd) => ("no session to resume".into(), cwd),
+        Outcome::ResumeOff(_, cwd) => ("session not running".into(), cwd),
+        Outcome::FolderGone(cwd) => return Some(format!("folder {} is gone", cwd.display())),
         _ => return None,
     };
     let mut lines = vec![first];
     lines.extend(cwd.iter().map(|p| p.display().to_string()));
-    if let Outcome::NotJumped(PaneStatus::Closed, _) = outcome {
-        lines.push(format!("open a session there and run /bs-link {card}"));
+    if let Outcome::ResumeOff(config, _) = outcome {
+        lines.push("to resume it, set claude_resume = true at the top of".into());
+        lines.push(config.display().to_string());
     }
     Some(lines.join("\n"))
 }
@@ -699,7 +775,7 @@ pub fn key_press(event: &KeyEvent) -> Option<KeyPress> {
 }
 
 /// Help, Message and ConfigError take any key, so they have no context. The delete
-/// confirmation uses the picker's `confirm` and `cancel`.
+/// confirmation and the resume menu use the picker's keys.
 pub fn context(mode: &Mode) -> Option<KeyContext> {
     match mode {
         Mode::Board => Some(KeyContext::Board),
@@ -707,7 +783,8 @@ pub fn context(mode: &Mode) -> Option<KeyContext> {
         Mode::TemplatePick { .. }
         | Mode::BoardPick { .. }
         | Mode::DeleteConfirm { .. }
-        | Mode::ColumnMenu { .. } => Some(KeyContext::Picker),
+        | Mode::ColumnMenu { .. }
+        | Mode::ResumeMenu { .. } => Some(KeyContext::Picker),
         Mode::TitleInput { .. } => Some(KeyContext::TitleInput),
         Mode::Trash { .. } => Some(KeyContext::Trash),
         Mode::Message { .. } | Mode::Help { .. } | Mode::ConfigError(_) => None,

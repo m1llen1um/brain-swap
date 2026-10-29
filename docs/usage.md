@@ -8,7 +8,7 @@ This guide assumes you installed the binary, and optionally the Claude Code pack
 2. Before you leave the session, run `/bs-park`. It saves a switch note on the card: Doing, Next, Watch out.
 3. When you come back, run `/bs-back`. It prints the note, so you know where you were before you read anything else.
 4. Open the board (`brain-swap` with no arguments, or the herdr key) to see all cards and their latest notes.
-5. On the board, press `enter` on a card to jump to the herdr pane where it was parked.
+5. On the board, press `r` on a card to jump to its Claude Code session in herdr. When the session has ended, `r` can resume it in a new pane (see [Resuming a session](#resuming-a-session)). `enter` opens the card.
 
 Claude never runs these commands on its own. You type them.
 
@@ -164,8 +164,8 @@ Run `brain-swap` with no arguments. Default keys:
 |-----|-------|-------------|
 | `h` `j` `k` `l` or arrows | move the selection | `k` newer note, `j` older note |
 | `H` `L` | move the card one column left or right | |
-| `o` | open the card | |
-| `enter` | jump to the card's pane | jump to the pane of the note shown |
+| `o` `enter` | open the card | |
+| `r` | jump to the card's session, or resume it | the same for the note shown |
 | `n` | new card (pick a template, type a title) | |
 | `e` | edit the card in your editor | edit the card |
 | `d` | delete the card (asks first) | delete the card (asks first) |
@@ -175,6 +175,20 @@ Run `brain-swap` with no arguments. Default keys:
 | `?` | help: every key | help |
 | `q` `esc` | quit | back to the board |
 
+### Resuming a session
+
+`r` acts on the card's latest note with a place, or in card detail on the note shown. That note must come from a Claude Code session parked inside herdr, which records the session and its pane; otherwise `r` says `no session to resume`. Outside herdr it prints `not in herdr` and the note's folder.
+
+When a herdr pane runs the session, `r` focuses that pane and the board closes. herdr sees the session through its Claude integration (`herdr integration install claude`).
+
+When no pane runs the session and resume is off (the default), `r` says how to turn it on. With `claude_resume = true` (see [Configuration](#configuration)), `r` shows a menu with nothing selected:
+
+- `new pane` splits the focused pane of the focused herdr workspace, the one the board was opened over, to the right.
+- `new tab` opens a tab in that workspace.
+- `new workspace` opens a herdr workspace labelled with the card ID.
+
+Pick a row with `j` `k` and press `enter`, or press `esc` to create nothing. The new pane starts in the note's folder and runs `claude --resume <session>`, the board closes and the new pane has focus. The next `r` on the card jumps to it. If the note's folder no longer exists, `r` says `folder <path> is gone` and shows no menu.
+
 ### The trash
 
 `d` asks `Delete W-1 <title>?`: `enter` deletes, `esc` keeps the card. A deleted card moves to the `trash/` folder inside the board folder. Nothing is removed from disk, and a new card never gets its number.
@@ -183,4 +197,8 @@ Run `brain-swap` with no arguments. Default keys:
 
 ## Configuration
 
-The config is `~/.config/brain-swap/config.toml` (or under `$XDG_CONFIG_HOME`). It is written with all defaults on first run. There you change the boards, the default board, the editor and every key. Custom templates go in `~/.config/brain-swap/templates/`. Boards are plain markdown folders, by default `~/.local/share/brain-swap/<board>`.
+The config is `~/.config/brain-swap/config.toml` (or under `$XDG_CONFIG_HOME`). It is written with all defaults on first run. There you change the boards, the default board, the editor, session resume and every key. Custom templates go in `~/.config/brain-swap/templates/`. Boards are plain markdown folders, by default `~/.local/share/brain-swap/<board>`.
+
+`claude_resume = true` lets `r` resume an ended session (see [Resuming a session](#resuming-a-session)). Set it at the top of the file, before `[boards]`: under the `[boards]` or `[keys]` header it is read as a board or a key, and the config does not load.
+
+If brain-swap warns `key config: jump: unknown action`, replace `jump = "enter"` with `resume = "r"` under `[keys]`, and change `open = "o"` to `open = ["o", "enter"]` so that `enter` opens the card.

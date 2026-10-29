@@ -136,7 +136,7 @@ pub enum Action {
     MoveLeft,
     MoveRight,
     Open,
-    Jump,
+    Resume,
     New,
     Edit,
     SwitchBoard,
@@ -171,8 +171,8 @@ const ACTIONS: [(Action, &str, &[&str]); 19] = [
     (Right, "right", &["l", "right"]),
     (MoveLeft, "move_left", &["H"]),
     (MoveRight, "move_right", &["L"]),
-    (Open, "open", &["o"]),
-    (Jump, "jump", &["enter"]),
+    (Open, "open", &["o", "enter"]),
+    (Resume, "resume", &["r"]),
     (New, "new", &["n"]),
     (Edit, "edit", &["e"]),
     (SwitchBoard, "switch_board", &["b"]),
@@ -208,7 +208,7 @@ impl KeyContext {
                 MoveLeft,
                 MoveRight,
                 Open,
-                Jump,
+                Resume,
                 New,
                 Edit,
                 SwitchBoard,
@@ -218,7 +218,7 @@ impl KeyContext {
                 Quit,
             ],
             KeyContext::Detail => &[
-                Up, Down, ScrollDown, ScrollUp, Jump, Edit, Delete, Help, Quit,
+                Up, Down, ScrollDown, ScrollUp, Resume, Edit, Delete, Help, Quit,
             ],
             KeyContext::Picker => &[Up, Down, Confirm, Cancel],
             KeyContext::TitleInput => &[Confirm, Cancel],
@@ -521,15 +521,15 @@ mod tests {
     #[test]
     fn bad_binding_warns_and_keeps_default() {
         let (m, w) = KeyMap::build(&user(&[("open", &["foo"])]));
-        assert_eq!(m.keys(Action::Open), bs(&["o"]));
+        assert_eq!(m.keys(Action::Open), bs(&["o", "enter"]));
         assert_eq!(w, ["key config: open: unknown key 'foo'"]);
     }
 
     #[test]
     fn unknown_action_warns() {
-        let (m, w) = KeyMap::build(&user(&[("jumpp", &["x"])]));
+        let (m, w) = KeyMap::build(&user(&[("jump", &["enter"])]));
         assert_eq!(m, KeyMap::defaults());
-        assert_eq!(w, ["key config: jumpp: unknown action"]);
+        assert_eq!(w, ["key config: jump: unknown action"]);
     }
 
     #[test]
@@ -551,7 +551,7 @@ mod tests {
     #[test]
     fn both_user_set_actions_revert_on_conflict() {
         let (m, w) = KeyMap::build(&user(&[("open", &["x"]), ("edit", &["x"])]));
-        assert_eq!(m.keys(Action::Open), bs(&["o"]));
+        assert_eq!(m.keys(Action::Open), bs(&["o", "enter"]));
         assert_eq!(m.keys(Action::Edit), bs(&["e"]));
         assert_eq!(
             w,
@@ -609,7 +609,10 @@ mod tests {
             m.action(KeyContext::Picker, &p("enter")),
             Some(Action::Confirm)
         );
-        assert_eq!(m.action(KeyContext::Board, &p("enter")), Some(Action::Jump));
+        assert_eq!(m.action(KeyContext::Board, &p("enter")), Some(Action::Open));
+        assert_eq!(m.action(KeyContext::Board, &p("r")), Some(Action::Resume));
+        assert_eq!(m.action(KeyContext::Detail, &p("r")), Some(Action::Resume));
+        assert_eq!(m.action(KeyContext::Detail, &p("enter")), None);
     }
 
     #[test]

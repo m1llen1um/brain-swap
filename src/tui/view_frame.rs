@@ -34,6 +34,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Mode::DeleteConfirm { .. } => view_trash::draw_delete(frame, screen, app),
         Mode::Trash { .. } => view_trash::draw(frame, screen, app),
         Mode::ColumnMenu { .. } => view_pick::draw_columns(frame, screen, app),
+        Mode::ResumeMenu { .. } => view_pick::draw_resume(frame, screen, app),
         Mode::Message { text, .. } | Mode::ConfigError(text) => {
             view_message::draw(frame, text, screen)
         }

@@ -1,5 +1,5 @@
 ---
-source: tests/tui_jump.rs
+source: tests/tui_resume.rs
 expression: "rows(&buf).join(\"\\n\")"
 ---
  herdr not responding

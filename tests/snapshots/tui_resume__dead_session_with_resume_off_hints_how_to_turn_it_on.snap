@@ -1,0 +1,8 @@
+---
+source: tests/tui_resume.rs
+expression: "rows(&buf).join(\"\\n\")"
+---
+ session not running
+ /home/smilen/Work/ati.billing
+ to resume it, set claude_resume = true at the top of
+ /h/.config/brain-swap/config.toml

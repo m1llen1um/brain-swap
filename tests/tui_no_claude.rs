@@ -2,18 +2,16 @@
 
 mod common;
 
-use brain_swap::adapters::runner::{Answer, FakeRunner};
+use brain_swap::adapters::runner::FakeRunner;
 use brain_swap::core::model::CardId;
-use brain_swap::tui::app::{Effect, Input, Outcome, update};
-use brain_swap::tui::runtime::run_jump;
+use brain_swap::tui::app::{Effect, Input, Mode, Outcome, update};
+use brain_swap::tui::runtime::run_resume;
 use common::spawn::{Scenario, brain_swap};
 use common::tui::{TuiFixture, key};
 use std::fs;
 
-const SHELL: &str = include_str!("fixtures/herdr/pane_shell.json");
-
 #[test]
-fn tui_card_park_from_shell_and_enter_focuses_the_tab() {
+fn tui_card_parked_from_a_shell_has_no_session_to_resume_but_jumps_from_the_cli() {
     let fx = TuiFixture::new(Some("no_claude"));
     let w12 = CardId {
         letter: 'W',
@@ -69,21 +67,34 @@ fn tui_card_park_from_shell_and_enter_focuses_the_tab() {
     let mut app = rt.app().clone();
     update(&mut app, Input::Reloaded(fx.board()));
     assert_eq!(
-        update(&mut app, Input::Key(key("enter"))),
-        [Effect::Jump(w12, 0)]
+        update(&mut app, Input::Key(key("r"))),
+        [Effect::Resume(w12, 0)]
     );
-    let fake = FakeRunner::new()
-        .on("pane get w4V:p3", Answer::ok(SHELL))
-        .on("workspace focus w4V", Answer::ok(""))
-        .on("tab focus w4V:t2", Answer::ok(""));
+    let fake = FakeRunner::new();
     let mut env = fx.env.clone();
     env.herdr_env = Some("1".into());
     let board = fx.board();
-    let outcome = run_jump(&env, board.card(w12).unwrap(), 0, &fake);
-    assert_eq!(outcome, Outcome::Jumped);
-    assert_eq!(
-        fake.calls(),
-        ["pane get w4V:p3", "workspace focus w4V", "tab focus w4V:t2"]
+    let outcome = run_resume(&env, board.card(w12).unwrap(), 0, true, &fake);
+    assert!(
+        matches!(outcome, Outcome::NoSession(Some(_))),
+        "{outcome:?}"
     );
-    assert_eq!(update(&mut app, Input::Done(outcome)), [Effect::Quit]);
+    assert!(fake.calls().is_empty());
+    assert!(update(&mut app, Input::Done(outcome)).is_empty());
+    let Mode::Message { text, .. } = &app.mode else {
+        panic!("{:?}", app.mode);
+    };
+    assert_eq!(text.lines().next(), Some("no session to resume"));
+
+    let out = brain_swap(&s)
+        .args(["jump", "W-12"])
+        .current_dir(&fx.home)
+        .assert()
+        .code(0)
+        .get_output()
+        .clone();
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "jumped to W-12 (tab w4V:t2; pane not focusable)\n"
+    );
 }
