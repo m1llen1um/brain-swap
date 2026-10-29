@@ -55,20 +55,6 @@ fn ts7_3_l_on_last_configured_column_does_nothing() {
 }
 
 #[test]
-fn ts4_7_moves_from_extra_column_target_first_column() {
-    let mut app = TuiFixture::new(Some("hand_edit")).app();
-    let extra = app
-        .board
-        .column_list()
-        .iter()
-        .position(|c| c.name == "Doign (unknown)")
-        .unwrap();
-    app.sel = sel(extra, "W-13");
-    assert_eq!(press(&mut app, &["H"]), [mv("W-13", "Todo")]);
-    assert_eq!(press(&mut app, &["L"]), [mv("W-13", "Todo")]);
-}
-
-#[test]
 fn move_without_selected_card_does_nothing() {
     let mut app = TuiFixture::new(None).app();
     assert_eq!(app.sel.card, None);

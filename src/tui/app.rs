@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::adapters::herdr::{PaneStatus, Target};
+use crate::core::board_file::ColumnOp;
 use crate::core::keys::{Action, Key, KeyContext, KeyMap, KeyPress};
 use crate::core::model::{Board, BoardMeta, Card, CardId};
 use crate::core::time::Stamp;
@@ -48,7 +49,7 @@ pub struct App {
     pub hint_line: bool,
 }
 
-/// `column` indexes `Board::column_list()`.
+/// `column` indexes the board's columns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selection {
     pub column: usize,
@@ -88,7 +89,7 @@ pub enum Mode {
     Trash {
         sel: usize,
     },
-    /// `sel` indexes the board's configured columns.
+    /// `sel` indexes the board's columns.
     ColumnMenu {
         purpose: MenuPurpose,
         sel: usize,
@@ -102,6 +103,16 @@ pub enum Mode {
         sel: Option<usize>,
         back: Box<Mode>,
     },
+    /// The column editor; `sel` indexes the board's columns.
+    Columns {
+        sel: usize,
+    },
+    /// The name of a new column after the editor's `sel`, or with `rename`, its new name.
+    ColumnName {
+        sel: usize,
+        rename: bool,
+        buf: String,
+    },
     ConfigError(String),
 }
 
@@ -110,6 +121,8 @@ pub enum Mode {
 pub enum MenuPurpose {
     /// Restores the trashed card into the column.
     Restore(CardId),
+    /// Moves the card, whose column is not on the board, into the column.
+    Stray(CardId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,6 +153,8 @@ pub enum Outcome {
     Dead(CardId, usize),
     /// The dead session's folder no longer exists.
     FolderGone(PathBuf),
+    /// The column editor's change is written.
+    Columns(ColumnOp),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,6 +174,7 @@ pub enum Effect {
     Trash(CardId),
     LoadTrash,
     Restore(CardId, String),
+    Columns(ColumnOp),
     Quit,
 }
 
@@ -213,8 +229,23 @@ impl App {
     pub fn menu_card(&self, purpose: &MenuPurpose) -> Option<&Card> {
         match purpose {
             MenuPurpose::Restore(id) => self.trash.iter().find(|c| c.id == *id),
+            MenuPurpose::Stray(id) => self.board.card(*id),
         }
     }
+}
+
+/// One column menu per stray card of `board`, in card number order, each over the next one,
+/// the last over the board; the board itself when there is none.
+pub fn stray_menus(board: &Board) -> Mode {
+    board
+        .strays()
+        .iter()
+        .rev()
+        .fold(Mode::Board, |back, card| Mode::ColumnMenu {
+            purpose: MenuPurpose::Stray(card.id),
+            sel: 0,
+            back: Box::new(back),
+        })
 }
 
 /// The open card of newest activity and its column, else column 0.
@@ -229,7 +260,7 @@ pub fn initial_selection(board: &Board) -> Selection {
             card: board.cards_in(0).first().map(|c| c.id),
         };
     };
-    let column = (0..board.column_list().len())
+    let column = (0..board.meta.columns.len())
         .find(|&i| board.cards_in(i).iter().any(|c| c.id == card.id))
         .unwrap_or(0);
     Selection {
@@ -238,23 +269,21 @@ pub fn initial_selection(board: &Board) -> Selection {
     }
 }
 
-/// The neighbouring configured column; a card in an extra column goes to the first.
+/// The neighbouring column of the card's.
 pub fn move_target(board: &Board, card: &Card, right: bool) -> Option<String> {
     let cols = &board.meta.columns;
-    let Some(i) = cols.iter().position(|c| *c == card.column) else {
-        return cols.first().cloned();
-    };
+    let i = cols.iter().position(|c| *c == card.column)?;
     let j = if right { i + 1 } else { i.checked_sub(1)? };
     cols.get(j).cloned()
 }
 
-/// The index among the configured columns of the card's column, matched as `move` matches it.
+/// The index among the board's columns of the card's column, matched as `move` matches it.
 pub fn column_index(board: &Board, card: &Card) -> Option<usize> {
     let name = board.column(&card.column).ok()?;
     board.meta.columns.iter().position(|c| c == name)
 }
 
-/// The configured column at `column`, or the first one for an extra column.
+/// The column at `column`, or the first one.
 pub fn create_column(board: &Board, column: usize) -> String {
     let cols = &board.meta.columns;
     cols.get(column)
@@ -273,7 +302,7 @@ fn reload(app: &mut App, board: Board) {
         .iter()
         .position(|c| Some(c.id) == sel.card)
         .unwrap_or(0);
-    let columns = board.column_list().len();
+    let columns = board.meta.columns.len();
     let kept = sel
         .card
         .and_then(|id| (0..columns).find(|&i| board.cards_in(i).iter().any(|c| c.id == id)));
@@ -335,6 +364,15 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             {
                 app.mode = Mode::Board;
             }
+            // The editor, shown or behind Help, keeps its row clamped.
+            let last = app.board.meta.columns.len() - 1;
+            let editor = match &mut app.mode {
+                Mode::Help { back } => &mut **back,
+                m => m,
+            };
+            if let Mode::Columns { sel } | Mode::ColumnName { sel, .. } = editor {
+                *sel = (*sel).min(last);
+            }
             return Vec::new();
         }
         Input::TrashLoaded(cards) => {
@@ -355,13 +393,29 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
         Input::Done(
             Outcome::Moved(id) | Outcome::Created(id) | Outcome::Edited(id) | Outcome::Restored(id),
         ) => {
-            if let Some(column) = (0..app.board.column_list().len())
+            if let Some(column) = (0..app.board.meta.columns.len())
                 .find(|&i| app.board.cards_in(i).iter().any(|c| c.id == id))
             {
                 app.sel = Selection {
                     column,
                     card: Some(id),
                 };
+            }
+            return Vec::new();
+        }
+        // The editor selects the column the change named; a removal keeps the row.
+        Input::Done(Outcome::Columns(op)) => {
+            let name = match &op {
+                ColumnOp::Add { name, .. } | ColumnOp::Move { name, .. } => Some(name),
+                ColumnOp::Rename { to, .. } => Some(to),
+                ColumnOp::Remove { .. } => None,
+            };
+            let cols = &app.board.meta.columns;
+            let found = name
+                .and_then(|n| app.board.column(n.trim()).ok())
+                .and_then(|n| cols.iter().position(|c| c == n));
+            if let (Mode::Columns { sel }, Some(i)) = (&mut app.mode, found) {
+                *sel = i;
             }
             return Vec::new();
         }
@@ -487,18 +541,89 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             }
             _ => {
                 if let (None, Mode::TitleInput { buf, .. }) = (a, &mut app.mode) {
-                    match press.map(|p| (p.key, p.ctrl || p.alt)) {
-                        Some((Key::Backspace, _)) => {
-                            buf.pop();
-                        }
-                        Some((Key::Char(c), false)) => buf.push(c),
-                        Some((Key::Space, false)) => buf.push(' '),
-                        _ => {}
-                    }
+                    type_into(buf, press);
                 }
                 Vec::new()
             }
         },
+        (Mode::Board, Some(Action::Columns)) => {
+            let last = app.board.meta.columns.len() - 1;
+            app.mode = Mode::Columns {
+                sel: app.sel.column.min(last),
+            };
+            Vec::new()
+        }
+        (Mode::Columns { .. }, Some(a @ (Action::Up | Action::Down))) => {
+            let last = app.board.meta.columns.len() - 1;
+            if let Mode::Columns { sel } = &mut app.mode {
+                *sel = match a {
+                    Action::Up => sel.saturating_sub(1),
+                    _ => (*sel + 1).min(last),
+                };
+            }
+            Vec::new()
+        }
+        // The store checks every change and refuses with the status line.
+        (
+            &Mode::Columns { sel },
+            Some(a @ (Action::ColumnUp | Action::ColumnDown | Action::Delete)),
+        ) => {
+            let name = app.board.meta.columns[sel].clone();
+            let op = match a {
+                Action::Delete => ColumnOp::Remove { name },
+                _ => ColumnOp::Move {
+                    name,
+                    up: a == Action::ColumnUp,
+                },
+            };
+            vec![Effect::Columns(op)]
+        }
+        (&Mode::Columns { sel }, Some(a @ (Action::Add | Action::Edit))) => {
+            app.mode = Mode::ColumnName {
+                sel,
+                rename: a == Action::Edit,
+                buf: String::new(),
+            };
+            Vec::new()
+        }
+        (Mode::Columns { .. }, Some(Action::Quit)) => {
+            app.mode = Mode::Board;
+            Vec::new()
+        }
+        // A text field, as the title; the store checks the name.
+        (
+            &Mode::ColumnName {
+                sel,
+                rename,
+                ref buf,
+            },
+            a,
+        ) => {
+            let effects = match a {
+                Some(Action::Confirm) => {
+                    let (name, new) = (app.board.meta.columns[sel].clone(), buf.clone());
+                    vec![Effect::Columns(match rename {
+                        true => ColumnOp::Rename {
+                            from: name,
+                            to: new,
+                        },
+                        false => ColumnOp::Add {
+                            after: name,
+                            name: new,
+                        },
+                    })]
+                }
+                Some(_) => Vec::new(),
+                None => {
+                    if let Mode::ColumnName { buf, .. } = &mut app.mode {
+                        type_into(buf, press);
+                    }
+                    return Vec::new();
+                }
+            };
+            app.mode = Mode::Columns { sel };
+            effects
+        }
         (Mode::Board, Some(Action::Open)) => {
             if let Some(card) = app.selected_card() {
                 let note = card.notes.len().saturating_sub(1);
@@ -522,7 +647,7 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
                 Action::Up => (col, row.saturating_sub(1)),
                 Action::Down => (col, row + 1),
                 Action::Left => (col.saturating_sub(1), row),
-                _ => ((col + 1).min(b.column_list().len() - 1), row),
+                _ => ((col + 1).min(b.meta.columns.len() - 1), row),
             };
             let cards = b.cards_in(column);
             let card = cards.get(row.min(cards.len().saturating_sub(1)));
@@ -666,6 +791,7 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
                 (Action::Confirm, MenuPurpose::Restore(id), Some(c)) => {
                     vec![Effect::Restore(*id, c)]
                 }
+                (Action::Confirm, MenuPurpose::Stray(id), Some(c)) => vec![Effect::Move(*id, c)],
                 _ => Vec::new(),
             };
             app.mode = (**back).clone();
@@ -743,6 +869,18 @@ pub fn resume_message(outcome: &Outcome) -> Option<String> {
     Some(lines.join("\n"))
 }
 
+/// A text field's typing: a character or space without ctrl or alt, or backspace.
+fn type_into(buf: &mut String, press: Option<KeyPress>) {
+    match press.map(|p| (p.key, p.ctrl || p.alt)) {
+        Some((Key::Backspace, _)) => {
+            buf.pop();
+        }
+        Some((Key::Char(c), false)) => buf.push(c),
+        Some((Key::Space, false)) => buf.push(' '),
+        _ => {}
+    }
+}
+
 /// The one crossterm conversion point; release events give `None`.
 pub fn key_press(event: &KeyEvent) -> Option<KeyPress> {
     if event.kind == KeyEventKind::Release {
@@ -789,8 +927,9 @@ pub fn context(mode: &Mode) -> Option<KeyContext> {
         | Mode::DeleteConfirm { .. }
         | Mode::ColumnMenu { .. }
         | Mode::ResumeMenu { .. } => Some(KeyContext::Picker),
-        Mode::TitleInput { .. } => Some(KeyContext::TitleInput),
+        Mode::TitleInput { .. } | Mode::ColumnName { .. } => Some(KeyContext::TitleInput),
         Mode::Trash { .. } => Some(KeyContext::Trash),
+        Mode::Columns { .. } => Some(KeyContext::Columns),
         Mode::Message { .. } | Mode::Help { .. } | Mode::ConfigError(_) => None,
     }
 }

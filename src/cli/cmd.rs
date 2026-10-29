@@ -283,7 +283,7 @@ pub fn run(env: &mut Env, cli: Cli) -> i32 {
                 }
                 Ok(board) => {
                     board.warnings.iter().for_each(|w| out.warn(w));
-                    let cards: Vec<&Card> = (0..board.column_list().len())
+                    let cards: Vec<&Card> = (0..board.meta.columns.len())
                         .flat_map(|i| board.cards_in(i))
                         .filter(|c| !open || board.is_open(c))
                         .collect();

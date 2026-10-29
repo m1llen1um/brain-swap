@@ -59,6 +59,7 @@ fn views() -> Vec<Mode> {
             scroll: 0,
         },
         Mode::Trash { sel: 0 },
+        Mode::Columns { sel: 0 },
     ]
 }
 
@@ -75,7 +76,7 @@ fn board_cheatsheet_lists_board_actions_then_help_and_quit() {
     let rows = cheatsheet(work_example(), Mode::Board);
     assert_eq!(rows[0], " help");
     assert_eq!(
-        rows[1..17],
+        rows[1..18],
         [
             " k, up     select card above          up",
             " j, down   select card below          down",
@@ -90,6 +91,7 @@ fn board_cheatsheet_lists_board_actions_then_help_and_quit() {
             " b         switch board               switch_board",
             " d         delete card                delete",
             " t         open trash                 trash",
+            " c         edit columns               columns",
             " ?         this help                  help",
             " q, esc    quit                       quit",
             "",
@@ -128,6 +130,26 @@ fn trash_cheatsheet_lists_trash_actions() {
             " enter    restore card       confirm",
             " ?        this help          help",
             " q, esc   back to board      quit",
+            "",
+        ]
+    );
+}
+
+#[test]
+fn column_editor_cheatsheet_lists_the_editor_actions() {
+    let rows = cheatsheet(work_example(), Mode::Columns { sel: 1 });
+    assert_eq!(
+        rows[1..11],
+        [
+            " k, up    select column above  up",
+            " j, down  select column below  down",
+            " e        rename column        edit",
+            " d        remove column        delete",
+            " K        move column up       column_up",
+            " J        move column down     column_down",
+            " a        add column after     add",
+            " ?        this help            help",
+            " q, esc   back to board        quit",
             "",
         ]
     );
@@ -219,6 +241,18 @@ fn hint_row_shows_the_view_keys_in_cheatsheet_order_with_help_at_the_right() {
             24,
             " k up  j down  enter restore  q back                                     ? help",
         ),
+        (
+            Mode::Columns { sel: 0 },
+            80,
+            24,
+            " k up  j down  e rename  d remove  K move up  J move down  a add         ? help",
+        ),
+        (
+            Mode::Columns { sel: 0 },
+            120,
+            40,
+            " k up  j down  e rename  d remove  K move up  J move down  a add  q back                                         ? help",
+        ),
     ] {
         app.mode = mode;
         let rows = rows(&render(&app, w, h));
@@ -269,7 +303,14 @@ fn hint_line_false_hides_the_row_in_every_view() {
 #[test]
 fn menus_prompts_and_help_have_no_hint_row() {
     let mut app = work_example();
-    for keys in [&["n"][..], &["n", "enter"], &["b"], &["d"], &["?"]] {
+    for keys in [
+        &["n"][..],
+        &["n", "enter"],
+        &["b"],
+        &["d"],
+        &["?"],
+        &["c", "a"],
+    ] {
         app.mode = Mode::Board;
         press(&mut app, keys);
         let rows = rows(&render(&app, 80, 24));

@@ -217,6 +217,31 @@ fn context_without_reference_lists_picker() {
 }
 
 #[test]
+fn context_pick_list_hides_a_stray_card() {
+    let s = sandbox();
+    let stray = "---\ncolumn: Doign\n---\n# spike on caching\n";
+    fs::write(s.root().join("boards/work/W-20.md"), stray).unwrap();
+    let out = context(&s, &["context", "--session", "s9"]);
+    assert!(
+        out.contains("\nopen cards on work, best guess first:\n"),
+        "{out}"
+    );
+    assert!(!out.contains("W-20"), "{out}");
+    assert!(!out.contains("warning"), "{out}");
+}
+
+#[test]
+fn context_of_a_session_linked_to_a_stray_card_still_shows_the_card() {
+    let mut s = sandbox();
+    let stray = "---\ncolumn: Doign\n---\n# spike on caching\n";
+    fs::write(s.root().join("boards/work/W-20.md"), stray).unwrap();
+    refer(&mut s, "s9", "W-20", "work");
+    let out = context(&s, &["context", "--session", "s9"]);
+    assert_eq!(line(&out, 3), "reference: W-20");
+    assert!(out.contains("spike on caching"), "{out}");
+}
+
+#[test]
 fn context_deleted_card_reference() {
     let mut s = sandbox();
     refer(&mut s, "s1", "W-12", "work");

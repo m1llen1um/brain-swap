@@ -46,6 +46,14 @@ fn column_menu() -> App {
     })
 }
 
+fn stray_menu() -> App {
+    with_mode(Mode::ColumnMenu {
+        purpose: MenuPurpose::Stray(CardId::parse("W-12").unwrap()),
+        sel: 0,
+        back: Box::new(Mode::Board),
+    })
+}
+
 fn config_error() -> App {
     let now = parse_stamp(NOW, &jiff::tz::TimeZone::UTC).unwrap();
     App::config_error("config x.toml:1:1: expected '='".into(), now)
@@ -54,7 +62,7 @@ fn config_error() -> App {
 #[test]
 fn every_action_has_a_default_key() {
     let keys = KeyMap::defaults();
-    assert_eq!(Action::all().count(), 19);
+    assert_eq!(Action::all().count(), 23);
     for a in Action::all() {
         assert!(!keys.keys(a).is_empty(), "{}", a.config_name());
     }
@@ -83,6 +91,9 @@ fn shell_modes_have_a_default_way_out() {
         (with_mode(Mode::Trash { sel: 0 }), "esc", None),
         (delete_confirm(), "esc", None),
         (column_menu(), "esc", None),
+        (stray_menu(), "esc", None),
+        (with_mode(Mode::Columns { sel: 1 }), "q", None),
+        (with_mode(Mode::Columns { sel: 1 }), "esc", None),
     ] {
         let effects = press(&mut app, &[k]);
         match out {
@@ -93,6 +104,17 @@ fn shell_modes_have_a_default_way_out() {
             Some(e) => assert_eq!(effects, [e], "{k}"),
         }
     }
+}
+
+#[test]
+fn the_column_name_prompt_has_a_default_way_back_to_the_editor() {
+    let mut app = with_mode(Mode::ColumnName {
+        sel: 1,
+        rename: true,
+        buf: "x".into(),
+    });
+    assert!(press(&mut app, &["esc"]).is_empty());
+    assert_eq!(app.mode, Mode::Columns { sel: 1 });
 }
 
 #[test]

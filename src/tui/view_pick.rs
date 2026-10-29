@@ -14,12 +14,7 @@ pub fn draw_templates(frame: &mut Frame, area: Rect, app: &App) {
         Mode::TemplatePick { sel } => sel,
         _ => 0,
     };
-    let column = app
-        .board
-        .column_list()
-        .get(app.sel.column)
-        .map(|c| c.name.clone())
-        .unwrap_or_default();
+    let column = create_column(&app.board, app.sel.column);
     let mut lines = vec![Line::from(format!(
         " new card in {column}: pick a template"
     ))];
@@ -83,6 +78,10 @@ pub fn draw_columns(frame: &mut Frame, area: Rect, app: &App) {
         MenuPurpose::Restore(id) => {
             let title = card.map_or("", |c| c.title.as_str());
             format!(" restore {id} {title} to:")
+        }
+        MenuPurpose::Stray(id) => {
+            let (title, column) = card.map_or(("", ""), |c| (&c.title, &c.column));
+            format!(" move {id} {title} from {column} to:")
         }
     };
     let mut lines = vec![Line::from(head)];

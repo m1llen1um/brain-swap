@@ -91,7 +91,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let header = row(area.x, area.y, area.width.saturating_sub(1));
     frame.render_widget(Paragraph::new(format!(" {}  {path}", board.name)), header);
 
-    let columns = board.column_list();
+    let columns = &board.meta.columns;
     let shown = visible_columns(columns.len(), app.sel.column, area.width);
     let w = area.width.saturating_sub(1) / shown.len().max(1) as u16;
     let text = w.saturating_sub(2);
@@ -101,7 +101,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     for (k, i) in shown.enumerate() {
         let (x, column) = (area.x + 1 + k as u16 * w, &columns[i]);
         let cards = board.cards_in(i);
-        let mut title = format!("{} ({})", column.name, cards.len());
+        let mut title = format!("{column} ({})", cards.len());
         let mut style = Style::default();
         if i == app.sel.column {
             title = format!("> {title}");

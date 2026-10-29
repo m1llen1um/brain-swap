@@ -1,6 +1,7 @@
 //! Every write to a board.
 
 use crate::core::board::TRASH_DIR;
+use crate::core::board_file::ColumnOp;
 use crate::core::env::{Env, encode_file_name};
 use crate::core::error::{Error, Result};
 use crate::core::model::{Board, Card, CardId, Event, NewCard, NewNote};
@@ -318,6 +319,62 @@ pub fn verify_move(before: &[u8], after: &[u8], column: &str) -> bool {
     // One line changed, added or already right, or a three-line frontmatter put in front.
     let r2 = (removed <= added && added <= 1) || (pre == 0 && removed == 0 && added == 3);
     r2 && parsed.column == column
+}
+
+// Columns.
+
+/// Applies `op` to the columns of `board.md` and the cards as they are inside the lock, never
+/// as `board` was loaded. A removed column must hold no card. A rename first sets `column:` in
+/// every card of the column, keeping each file's mtime so the activity order stays; it records
+/// no event, and a read-only card refuses the whole rename.
+pub fn edit_columns(env: &Env, board: &Board, op: &ColumnOp) -> Result<()> {
+    let lock = lock_board(env, &board.path)?;
+    let md_path = board.path.join("board.md");
+    let md = match fs::read(&md_path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        r => Some(r.map_err(io)?),
+    };
+    let bf = board_file::parse(&board.name, md.as_deref());
+    if !bf.writable {
+        return Err(Error::Unreadable(bf.warnings.concat()));
+    }
+    let columns = board_file::apply(&bf.columns, op)?;
+    let current = crate::core::board::load(&board.name, &board.path, env)?;
+    if let ColumnOp::Remove { name } = op {
+        let name = current.column(name)?;
+        if current.cards.iter().any(|c| c.column == name) {
+            return Err(Error::InvalidInput(format!("{name} has cards")));
+        }
+    }
+    if let ColumnOp::Rename { from, to } = op {
+        let (from, to) = (current.column(from)?, to.trim());
+        let mut cards = Vec::new();
+        for c in current.cards.iter().filter(|c| c.column == from) {
+            let name = c.id.file_name();
+            let bytes = fs::read(&c.path).map_err(io)?;
+            card_file::check_writable(&name, &bytes)?;
+            cards.push((c, name, bytes));
+        }
+        for (c, name, before) in cards {
+            let mtime = fs::metadata(&c.path).and_then(|m| m.modified());
+            let after = card_file::set_column(&name, &before, to)?;
+            let verify = |b: &[u8]| verify_move(&before, b, to);
+            write_atomic(env, &c.path, &after, &verify, None)?;
+            // Best effort: the card is already in its renamed column.
+            if let Ok(t) = mtime {
+                let _ = File::options()
+                    .write(true)
+                    .open(&c.path)
+                    .and_then(|f| f.set_modified(t));
+            }
+        }
+    }
+    let bytes = board_file::set_columns(md.as_deref(), &columns)?;
+    let verify = |b: &[u8]| board_file::parse(&board.name, Some(b)).columns == columns;
+    write_atomic(env, &md_path, &bytes, &verify, None)?;
+    drop(lock);
+    cleanup(env, &board.path);
+    Ok(())
 }
 
 // Trash.

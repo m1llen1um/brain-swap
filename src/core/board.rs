@@ -77,13 +77,11 @@ pub fn load(name: &str, path: &Path, env: &Env) -> Result<Board> {
     let bf = board_file::parse(name, md.as_deref());
     warnings.extend(bf.warnings);
     let mut cards = read_cards(name, path, bf.letter, &bf.columns[0], env, &mut warnings)?;
-    // Sorted by number so extra columns follow first appearance by card number.
     cards.sort_by_key(|c| c.id);
     for c in &mut cards {
         let lower = c.column.to_lowercase();
-        match bf.columns.iter().find(|k| k.to_lowercase() == lower) {
-            Some(k) => c.column = k.clone(),
-            None => warnings.push(format!("{}: unknown column '{}'", c.id, c.column)),
+        if let Some(k) = bf.columns.iter().find(|k| k.to_lowercase() == lower) {
+            c.column = k.clone();
         }
     }
     let highest = cards.iter().map(|c| c.id.number).max().unwrap_or(0);
@@ -144,52 +142,28 @@ pub fn find_card(boards: &[(String, PathBuf)], id: CardId, env: &Env) -> Result<
     Ok(b)
 }
 
-/// A board column; `unknown` marks an extra column holding unmatched cards.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Column {
-    pub name: String,
-    pub unknown: bool,
-}
-
 impl Board {
-    /// Configured column names, then the unmatched ones in card number order.
-    fn names(&self) -> Vec<&str> {
-        let mut v: Vec<&str> = self.meta.columns.iter().map(String::as_str).collect();
-        for c in &self.cards {
-            if !v.contains(&c.column.as_str()) {
-                v.push(&c.column);
-            }
-        }
-        v
-    }
-
-    pub fn column_list(&self) -> Vec<Column> {
-        let n = self.meta.columns.len();
-        self.names()
-            .into_iter()
-            .enumerate()
-            .map(|(i, name)| Column {
-                name: if i < n {
-                    name.to_string()
-                } else {
-                    format!("{name} (unknown)")
-                },
-                unknown: i >= n,
-            })
-            .collect()
-    }
-
     /// The cards of column `column_index`, newest activity first, ties to the higher number.
     pub fn cards_in(&self, column_index: usize) -> Vec<&Card> {
-        let name = self.names()[column_index];
-        let mut v: Vec<&Card> = self.cards.iter().filter(|c| c.column == name).collect();
+        let name = &self.meta.columns[column_index];
+        let mut v: Vec<&Card> = self.cards.iter().filter(|c| c.column == *name).collect();
         v.sort_by_key(|c| Reverse((c.activity().map(|s| s.timestamp()), c.id.number)));
         v
     }
 
-    /// Not in the last configured column; extra columns are open.
+    /// The cards whose column is not on the board, in card number order.
+    pub fn strays(&self) -> Vec<&Card> {
+        let columns = &self.meta.columns;
+        self.cards
+            .iter()
+            .filter(|c| !columns.contains(&c.column))
+            .collect()
+    }
+
+    /// In a column before the last; a stray is not open.
     pub fn is_open(&self, card: &Card) -> bool {
-        self.meta.columns.last() != Some(&card.column)
+        let open = self.meta.columns.split_last().map_or(&[][..], |(_, o)| o);
+        open.contains(&card.column)
     }
 
     pub fn open_cards(&self) -> Vec<&Card> {
@@ -200,7 +174,7 @@ impl Board {
         self.cards.iter().find(|c| c.id == id)
     }
 
-    /// The configured column matching `name` ignoring case; extra columns never match.
+    /// The column matching `name` ignoring case.
     pub fn column(&self, name: &str) -> Result<&str> {
         let lower = name.to_lowercase();
         self.meta

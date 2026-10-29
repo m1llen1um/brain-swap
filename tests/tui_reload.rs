@@ -188,7 +188,7 @@ fn ts7_4_board_md_change_reloads() {
     )
     .unwrap();
     rt.tick();
-    assert_eq!(rt.app().board.column_list()[2].name, "Review");
+    assert_eq!(rt.app().board.meta.columns[2], "Review");
 }
 
 #[test]

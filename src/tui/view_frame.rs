@@ -5,7 +5,9 @@ use ratatui::layout::Rect;
 use ratatui::widgets::Paragraph;
 
 use super::app::{App, Mode, context};
-use super::{view_board, view_detail, view_help, view_message, view_pick, view_trash};
+use super::{
+    view_board, view_columns, view_detail, view_help, view_message, view_pick, view_trash,
+};
 use crate::core::keys::Action;
 
 /// Draws the mode's screen above the status line, and above that a view's hint row.
@@ -51,6 +53,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Mode::Trash { .. } => view_trash::draw(frame, screen, app),
         Mode::ColumnMenu { .. } => view_pick::draw_columns(frame, screen, app),
         Mode::ResumeMenu { .. } => view_pick::draw_resume(frame, screen, app),
+        Mode::Columns { .. } => view_columns::draw(frame, screen, app),
+        Mode::ColumnName { .. } => view_columns::draw_name(frame, screen, app),
         Mode::Message { text, .. } | Mode::ConfigError(text) => {
             view_message::draw(frame, text, screen)
         }

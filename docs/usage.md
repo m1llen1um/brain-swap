@@ -137,7 +137,7 @@ brain-swap ls --open
 brain-swap move W-1 Doing
 ```
 
-`show` prints the latest note, `--all` adds the older ones. The default columns are Todo, Doing and Done.
+`show` prints the latest note, `--all` adds the older ones. The default columns are Todo, Doing and Done; `c` on the board changes them (see [Columns](#columns)).
 
 Link a session to a card, then see what a session is linked to:
 
@@ -170,12 +170,13 @@ Run `brain-swap` with no arguments. Default keys:
 | `e` | edit the card in your editor | edit the card |
 | `d` | delete the card (asks first) | delete the card (asks first) |
 | `t` | open the trash | |
+| `c` | edit the board's columns | |
 | `b` | switch board | |
 | `ctrl+d` `ctrl+u` | | scroll |
 | `?` | the keys of the board | the keys of card detail |
 | `q` `esc` | quit | back to the board |
 
-`?` works in the board, card detail and the trash. It lists the keys of the view you are in: each key, what it does and its config name for rebinding, then any warnings. A row at the bottom of each view shows its keys with a word each, as many as fit the width, and `? help` at the right; `hint_line = false` hides it (see [Configuration](#configuration)).
+`?` works in the board, card detail, the trash and the column editor. It lists the keys of the view you are in: each key, what it does and its config name for rebinding, then any warnings. A row at the bottom of each view shows its keys with a word each, as many as fit the width, and `? help` at the right; `hint_line = false` hides it (see [Configuration](#configuration)).
 
 ### Resuming a session
 
@@ -196,6 +197,20 @@ Pick a row with `j` `k` and press `enter`, or press `esc` to create nothing. The
 `d` asks `Delete W-1 <title>?`: `enter` deletes, `esc` keeps the card. A deleted card moves to the `trash/` folder inside the board folder. Nothing is removed from disk, and a new card never gets its number.
 
 `t` opens the trash: the deleted cards, the most recently deleted first. `enter` on one opens a menu of the board's columns, starting on the card's own column, marked `(current)`. Pick a column with `j` `k` and press `enter` to restore the card there, or `esc` to go back. `q` or `esc` leaves the trash.
+
+### Columns
+
+`c` opens the column editor: the board's columns from first to last, each with its number of cards. Select a column with `j` `k`, then:
+
+- `a` adds a column after it: type the name and press `enter` (`esc` cancels).
+- `e` renames it the same way. Its cards stay in it: their `column:` line changes too.
+- `K` `J` move it up or down.
+- `d` removes it.
+- `q` or `esc` goes back to the board.
+
+Each change is written to the `columns:` line of `board.md` at once. The first and the last column stay in place: they can be renamed, but not moved or removed, and no column is added after the last. The columns between them can be added, renamed, moved and removed. A board keeps at least 3 columns, and a column that still has cards cannot be removed. A name cannot be empty or contain a comma, and no two columns share a name, ignoring case. When the editor refuses a change, the status line says why.
+
+A card whose `column:` is not one of the board's columns, after a hand edit of the card or of `board.md`, is not on the board. When `brain-swap` opens a board with such a card, it first shows the card's ID, title and column with a menu of the board's columns: pick one with `j` `k` and `enter` to move the card there, or press `esc` to skip it. A skipped card stays off the board, and its menu comes back the next time `brain-swap` opens the board; switching boards with `b` shows no menu. Until then `ls` and the picker leave the card out, while `show`, `move` and the other commands that take its ID still find it.
 
 ## Configuration
 

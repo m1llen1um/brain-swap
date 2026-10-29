@@ -414,19 +414,6 @@ fn ts5_2_ctrl_and_alt_keys_are_not_inserted() {
 }
 
 #[test]
-fn create_from_extra_column_uses_first_column() {
-    let mut app = TuiFixture::new(Some("hand_edit")).app();
-    app.sel.column = app
-        .board
-        .column_list()
-        .iter()
-        .position(|c| c.name == "Doign (unknown)")
-        .unwrap();
-    let effects = press(&mut app, &["n", "f", "x", "enter"]);
-    assert_eq!(effects, [create("x", "Todo")]);
-}
-
-#[test]
 fn title_input_snapshots() {
     let mut app = titled("fix login");
     app.sel.column = 0;
@@ -486,6 +473,8 @@ fn tui_created_card_records_created_in_focused_column() {
 fn tui_creation_skips_past_hand_made_card() {
     let fx = TuiFixture::new(Some("hand_edit"));
     let (mut rt, _, _) = fx.runtime(80, 24);
+    // W-13's column is not on the board: skip its menu.
+    dispatch_keys(&mut rt, &["esc"]);
     create_through_keys(&mut rt, "x");
     assert!(fx.board_dir.join("W-21.md").exists());
     assert_eq!(rt.app().sel.card.map(|c| c.number), Some(21));

@@ -75,12 +75,9 @@ fn ts7_3_left_and_right_stop_at_first_and_last_column() {
     let mut app = fixture("work_example", sel(0, "W-11"));
     press(&mut app, &["h"]);
     assert_eq!(app.sel, sel(0, "W-11"));
-    let mut app = fixture("hand_edit", sel(0, "W-11"));
-    let last = app.board.column_list().len() - 1;
-    assert!(app.board.column_list()[last].unknown);
-    app.sel = sel(last, "W-13");
+    let mut app = fixture("hand_edit", sel(2, "W-9"));
     press(&mut app, &["l"]);
-    assert_eq!(app.sel, sel(last, "W-13"));
+    assert_eq!(app.sel, sel(2, "W-9"));
 }
 
 #[test]

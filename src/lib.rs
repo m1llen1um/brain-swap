@@ -31,6 +31,7 @@ pub mod tui {
     pub mod editor;
     pub mod runtime;
     pub mod view_board;
+    pub mod view_columns;
     pub mod view_detail;
     pub mod view_frame;
     pub mod view_help;
@@ -99,6 +100,7 @@ pub mod tui {
             t.key = t.key.filter(|&c| kept.contains(&(t.name.clone(), c)));
         }
         let mut app = app::App::new(board, keys, env.now.clone(), env.home.clone());
+        app.mode = app::stray_menus(&app.board);
         app.templates = templates.iter().map(|t| (t.name.clone(), t.key)).collect();
         app.boards = config.boards.clone();
         app.hint_line = config.hint_line;

@@ -157,10 +157,14 @@ fn ts11_log_inside_board_folder_is_dropped_with_warning() {
 
 #[test]
 fn ts11_first_load_warning_in_status_line() {
-    let mut fx = TuiFixture::new(Some("hand_edit"));
+    let mut fx = work_example();
+    std::fs::write(fx.board_dir.join("X-1.md"), "# other letter\n").unwrap();
     let l = loaded(&fx);
     let app = prep(&mut fx, l, None).app;
-    assert_eq!(app.status.as_deref(), Some("W-13: unknown column 'Doign'"));
+    assert_eq!(
+        app.status.as_deref(),
+        Some("X-1.md: letter X is not this board's W, ignored")
+    );
 }
 
 #[test]

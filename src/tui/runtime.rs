@@ -26,7 +26,9 @@ use crate::core::board;
 use crate::core::env::Env;
 use crate::core::log;
 use crate::core::model::{Card, CardId};
-use crate::core::store::{CreateRequest, create, move_card, restore_card, trash_card};
+use crate::core::store::{
+    CreateRequest, create, edit_columns, move_card, restore_card, trash_card,
+};
 use crate::core::template::{Template, find};
 use crate::core::time::{Stamp, whole_second};
 
@@ -290,6 +292,20 @@ impl<B: Backend> Runtime<B> {
                     };
                     // Success or not, the trash may have changed.
                     self.load_trash();
+                    self.dispatch(Input::Done(outcome));
+                }
+                Effect::Columns(op) => {
+                    let b = &self.app.board;
+                    let outcome = match edit_columns(&self.env, b, &op) {
+                        Ok(()) => {
+                            // Reload before `Done`; a failed load keeps the board.
+                            if let Ok(new) = board::load(&b.name, &b.path, &self.env) {
+                                self.dispatch(Input::Reloaded(new));
+                            }
+                            Outcome::Columns(op)
+                        }
+                        Err(e) => Outcome::Failed(e.to_string()),
+                    };
                     self.dispatch(Input::Done(outcome));
                 }
                 // A failed load keeps the current board; the new folder is the baseline.

@@ -16,6 +16,7 @@ expression: "rows(&buf).join(\"\\n\")"
  b         switch board               switch_board
  d         delete card                delete
  t         open trash                 trash
+ c         edit columns               columns
  ?         this help                  help
  q, esc    quit                       quit
 

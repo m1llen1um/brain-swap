@@ -6,7 +6,7 @@ use brain_swap::core::model::{Card, CardId};
 use brain_swap::tui::app::{App, Input, Selection, update};
 use brain_swap::tui::view_board::{card_lines, panel_lines};
 use brain_swap::tui::{gate, prepare};
-use common::tui::{Ev, TuiFixture, assert_no_colour, key, render, rows, write_card};
+use common::tui::{Ev, TuiFixture, assert_no_colour, render, rows, write_card};
 use ratatui::style::Modifier;
 use std::time::Duration;
 
@@ -129,9 +129,10 @@ fn ts7_3_text_is_cut_at_column_width() {
 }
 
 #[test]
-fn ts4_7_extra_column_renders_last() {
+fn a_stray_card_is_not_drawn() {
     let rows = rows(&render(&app("hand_edit"), 120, 40));
-    assert!(rows[1].ends_with("Doign (unknown) (1)"), "{}", rows[1]);
+    assert!(rows[1].ends_with("Done (1)"), "{}", rows[1]);
+    assert!(!rows.iter().any(|r| r.contains("W-13")), "{rows:#?}");
 }
 
 #[test]
@@ -362,27 +363,20 @@ fn hand_made_card_renders_in_first_column_with_no_note() {
 }
 
 #[test]
-fn misspelt_column_renders_as_unknown_extra_column() {
+fn a_card_turned_stray_on_reload_leaves_the_board_without_a_menu_or_warning() {
     let fx = TuiFixture::new(Some("work_example"));
-    // At 80 columns the window around the focused Doing hides the fourth column.
     let (mut rt, _, _) = fx.runtime(120, 40);
-    std::fs::write(
-        fx.board_dir.join("W-13.md"),
-        "---\ncolumn: Doign\n---\n# retry flaky export job\n",
-    )
-    .unwrap();
+    let path = fx.board_dir.join("W-12.md");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replacen("column: Doing", "column: Doign", 1)).unwrap();
     rt.tick();
     rt.draw().unwrap();
-    let header = rows(rt.terminal.backend().buffer())[1].clone();
-    assert!(header.ends_with("Doign (unknown) (1)"), "{header}");
-    rt.dispatch(Input::Key(key("?")));
-    rt.draw().unwrap();
     let rows = rows(rt.terminal.backend().buffer());
-    assert!(
-        rows.iter()
-            .any(|r| r.trim() == "W-13: unknown column 'Doign'"),
-        "{rows:#?}"
-    );
+    assert!(rows[1].contains("Doing (0)"), "{}", rows[1]);
+    assert!(!rows.iter().any(|r| r.contains("W-12")), "{rows:#?}");
+    let app = rt.app();
+    assert_eq!(app.mode, brain_swap::tui::app::Mode::Board);
+    assert!(app.board.warnings.is_empty(), "{:?}", app.board.warnings);
 }
 
 #[test]

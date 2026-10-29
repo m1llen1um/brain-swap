@@ -142,6 +142,10 @@ pub enum Action {
     SwitchBoard,
     Delete,
     Trash,
+    Columns,
+    ColumnUp,
+    ColumnDown,
+    Add,
     ScrollDown,
     ScrollUp,
     Help,
@@ -157,6 +161,7 @@ pub enum KeyContext {
     Picker,
     TitleInput,
     Trash,
+    Columns,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,7 +169,7 @@ pub struct KeyMap(Vec<Vec<Binding>>);
 
 use Action::*;
 
-const ACTIONS: [(Action, &str, &[&str]); 19] = [
+const ACTIONS: [(Action, &str, &[&str]); 23] = [
     (Up, "up", &["k", "up"]),
     (Down, "down", &["j", "down"]),
     (Left, "left", &["h", "left"]),
@@ -178,6 +183,10 @@ const ACTIONS: [(Action, &str, &[&str]); 19] = [
     (SwitchBoard, "switch_board", &["b"]),
     (Delete, "delete", &["d"]),
     (Trash, "trash", &["t"]),
+    (Columns, "columns", &["c"]),
+    (ColumnUp, "column_up", &["K"]),
+    (ColumnDown, "column_down", &["J"]),
+    (Add, "add", &["a"]),
     (ScrollDown, "scroll_down", &["ctrl+d"]),
     (ScrollUp, "scroll_up", &["ctrl+u"]),
     (Help, "help", &["?"]),
@@ -215,6 +224,7 @@ impl KeyContext {
                 SwitchBoard,
                 Delete,
                 Trash,
+                Columns,
                 Help,
                 Quit,
             ],
@@ -225,6 +235,9 @@ impl KeyContext {
             KeyContext::TitleInput => &[Confirm, Cancel],
             // No cancel: esc is quit here.
             KeyContext::Trash => &[Up, Down, Confirm, Help, Quit],
+            KeyContext::Columns => &[
+                Up, Down, ColumnUp, ColumnDown, Add, Edit, Delete, Help, Quit,
+            ],
         }
     }
 
@@ -274,6 +287,7 @@ impl KeyMap {
             KeyContext::Picker,
             KeyContext::TitleInput,
             KeyContext::Trash,
+            KeyContext::Columns,
         ]
         .iter()
         .find_map(|c| c.conflict(&map))
@@ -498,6 +512,7 @@ mod tests {
             KeyContext::Picker,
             KeyContext::TitleInput,
             KeyContext::Trash,
+            KeyContext::Columns,
         ] {
             let mut seen: Vec<(Binding, Action)> = Vec::new();
             for &a in ctx.actions() {

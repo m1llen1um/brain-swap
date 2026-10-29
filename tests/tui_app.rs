@@ -80,7 +80,7 @@ fn empty_board_focuses_first_column() {
 }
 
 #[test]
-fn card_in_extra_column_can_be_selected_first() {
+fn a_stray_card_is_never_selected_first() {
     let fx = TuiFixture::new(None);
     write_card(&fx.board_dir, "W-1", "Todo", &at("09:00:00"), &[]);
     write_card(
@@ -91,8 +91,7 @@ fn card_in_extra_column_can_be_selected_first() {
         &[(&at("11:00:00"), "n")],
     );
     let app = fx.app();
-    assert_eq!(app.sel, sel(3, Some(2)));
-    assert_eq!(app.board.column_list()[3].name, "Doign (unknown)");
+    assert_eq!(app.sel, sel(0, Some(1)));
 }
 
 #[test]
