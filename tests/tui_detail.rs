@@ -259,10 +259,13 @@ fn ts7_2_hint_line_shows_current_keys() {
     let mut app = detail_on_w5();
     assert_eq!(
         rows(&render(&app, 80, 24))[22],
-        " k newer  j older  r resume  e edit  d delete  ctrl+d down  ctrl+u up    ? help"
+        " r resume  e edit  d delete  q back  k newer  j older  ctrl+d down       ? help"
     );
     app.keys = KeyMap::build(&[("down".into(), vec!["x".into()])]).0;
-    assert!(rows(&render(&app, 80, 24))[22].starts_with(" k newer  x older"));
+    assert!(
+        rows(&render(&app, 80, 24))[22]
+            .starts_with(" r resume  e edit  d delete  q back  k newer  x older")
+    );
 }
 
 #[test]

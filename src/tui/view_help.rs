@@ -52,17 +52,45 @@ fn actions(ctx: KeyContext) -> impl Iterator<Item = Action> {
         .chain([Action::Help, Action::Quit])
 }
 
-/// The view's hint row: each action's first key and word in help order, cut to fit `width`,
+/// The actions a view's hint row shows first, most used first; the view's other actions follow
+/// in help order, so moving the selection comes last.
+fn hint_first(ctx: KeyContext) -> &'static [Action] {
+    use Action::*;
+    match ctx {
+        KeyContext::Board => &[
+            Open,
+            Resume,
+            New,
+            Edit,
+            Delete,
+            Trash,
+            SwitchBoard,
+            Quit,
+            Columns,
+        ],
+        KeyContext::Detail => &[Resume, Edit, Delete, Quit],
+        KeyContext::Trash => &[Confirm, Quit],
+        KeyContext::Columns => &[Add, Edit, Delete, ColumnUp, ColumnDown, Quit],
+        _ => &[],
+    }
+}
+
+/// The view's hint row: each action's first key and word, most used first, cut to fit `width`,
 /// with help's at the far right; an action without a key is left out.
 pub fn hint_line(ctx: KeyContext, keys: &KeyMap, width: u16) -> String {
     let hint = |a| Some(format!(" {} {} ", keys.keys(a).first()?, label(ctx, a)?.0));
+    let first = hint_first(ctx);
+    let order = first
+        .iter()
+        .copied()
+        .chain(actions(ctx).filter(|a| !first.contains(a)));
     let help = hint(Action::Help).unwrap_or_default();
     let help = help.trim();
     let (width, help_width) = (usize::from(width), help.chars().count());
     // A hint's trailing space is the first of two columns before help, which keeps a right margin.
     let room = width.saturating_sub(help_width + 2);
     let mut line = String::new();
-    for h in actions(ctx).filter(|&a| a != Action::Help).filter_map(hint) {
+    for h in order.filter(|&a| a != Action::Help).filter_map(hint) {
         if line.chars().count() + h.chars().count() > room {
             break;
         }

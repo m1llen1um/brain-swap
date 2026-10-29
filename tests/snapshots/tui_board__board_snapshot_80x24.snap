@@ -24,4 +24,4 @@ expression: "rows(&buf).join(\"\\n\")"
 
 
 
- k up  j down  h left  l right  H move left  L move right  o open        ? help
+ o open  r resume  n new  e edit  d delete  t trash  b board  q quit     ? help

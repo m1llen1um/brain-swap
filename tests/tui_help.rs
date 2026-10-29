@@ -220,38 +220,38 @@ fn every_view_action_has_a_cheatsheet_row_and_a_hint_word() {
 }
 
 #[test]
-fn hint_row_shows_the_view_keys_in_cheatsheet_order_with_help_at_the_right() {
+fn hint_row_shows_the_most_used_keys_first_with_help_at_the_right() {
     let mut app = work_example();
     for (mode, w, h, want) in [
         (
             Mode::Board,
             80,
             24,
-            " k up  j down  h left  l right  H move left  L move right  o open        ? help",
+            " o open  r resume  n new  e edit  d delete  t trash  b board  q quit     ? help",
         ),
         (
             Mode::Board,
             120,
             40,
-            " k up  j down  h left  l right  H move left  L move right  o open  r resume  n new  e edit  b board  d delete    ? help",
+            " o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  k up  j down  h left  l right   ? help",
         ),
         (
             Mode::Trash { sel: 0 },
             80,
             24,
-            " k up  j down  enter restore  q back                                     ? help",
+            " enter restore  q back  k up  j down                                     ? help",
         ),
         (
             Mode::Columns { sel: 0 },
             80,
             24,
-            " k up  j down  e rename  d remove  K move up  J move down  a add         ? help",
+            " a add  e rename  d remove  K move up  J move down  q back  k up         ? help",
         ),
         (
             Mode::Columns { sel: 0 },
             120,
             40,
-            " k up  j down  e rename  d remove  K move up  J move down  a add  q back                                         ? help",
+            " a add  e rename  d remove  K move up  J move down  q back  k up  j down                                         ? help",
         ),
     ] {
         app.mode = mode;
@@ -266,7 +266,7 @@ fn hint_row_is_cut_to_fit_and_keeps_help() {
     app.mode = Mode::Trash { sel: 0 };
     assert_eq!(
         rows(&render(&app, 40, 24))[22],
-        " k up  j down  enter restore     ? help"
+        " enter restore  q back  k up     ? help"
     );
     assert_eq!(rows(&render(&app, 10, 24))[22], "   ? help");
 }
@@ -280,7 +280,7 @@ fn hint_row_follows_the_config_keys() {
     app.mode = Mode::Trash { sel: 0 };
     assert_eq!(
         rows(&render(&app, 80, 24))[22],
-        " k up  j down  enter restore  esc back                                  f1 help"
+        " enter restore  esc back  k up  j down                                  f1 help"
     );
 }
 

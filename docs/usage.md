@@ -176,7 +176,7 @@ Run `brain-swap` with no arguments. Default keys:
 | `?` | the keys of the board | the keys of card detail |
 | `q` `esc` | quit | back to the board |
 
-`?` works in the board, card detail, the trash and the column editor. It lists the keys of the view you are in: each key, what it does and its config name for rebinding, then any warnings. A row at the bottom of each view shows its keys with a word each, as many as fit the width, and `? help` at the right; `hint_line = false` hides it (see [Configuration](#configuration)).
+`?` works in the board, card detail, the trash and the column editor. It lists the keys of the view you are in: each key, what it does and its config name for rebinding, then any warnings. A row at the bottom of each view shows its keys with a word each, the most used first and as many as fit the width, and `? help` at the right; `hint_line = false` hides it (see [Configuration](#configuration)).
 
 ### Resuming a session
 

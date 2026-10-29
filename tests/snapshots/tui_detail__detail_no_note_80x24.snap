@@ -24,4 +24,4 @@ expression: "rows.join(\"\\n\")"
 
 
 
- k newer  j older  r resume  e edit  d delete  ctrl+d down  ctrl+u up    ? help
+ r resume  e edit  d delete  q back  k newer  j older  ctrl+d down       ? help
