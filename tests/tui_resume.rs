@@ -7,14 +7,17 @@ use brain_swap::adapters::runner::{Answer, FakeRunner, RunResult, Runner};
 use brain_swap::core::config::load;
 use brain_swap::core::env::Env;
 use brain_swap::core::keys::KeyMap;
-use brain_swap::core::model::CardId;
-use brain_swap::tui::app::{App, Effect, Input, Mode, Outcome, Section, Selection, update};
-use brain_swap::tui::runtime::{Runtime, run_resume};
+use brain_swap::core::model::{CardId, HerdrPlace, Place, SessionRef};
+use brain_swap::core::session::write_reference;
+use brain_swap::core::time::parse_stamp;
+use brain_swap::tui::app::{App, Effect, Input, Mode, Outcome, Pick, Section, Selection, update};
+use brain_swap::tui::runtime::{Runtime, resume_place, run_resume};
 use brain_swap::tui::{Prepared, TuiStart, prepare};
 use common::tui::{
     Ev, FakeEvents, FakeGuard, NoLauncher, TuiFixture, assert_no_colour, detail, fake_runtime_with,
     key, press, render, rows,
 };
+use jiff::tz::TimeZone;
 use ratatui::backend::TestBackend;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -64,10 +67,16 @@ fn no_note_yet(back: Mode) -> Mode {
     }
 }
 
+/// Note `note` of card `card` on `fx`'s board: the place `r` resumes.
+fn place(fx: &TuiFixture, card: u32, note: usize) -> Place {
+    fx.board().card(id(card)).unwrap().notes[note].place.clone()
+}
+
+/// The resume menu of note `note` of `work_example`'s card `card`.
 fn menu(card: u32, note: usize, sel: Option<usize>, back: Mode) -> Mode {
     Mode::ResumeMenu {
         card: id(card),
-        note,
+        place: place(&work(), card, note),
         sel,
         back: Box::new(back),
     }
@@ -76,7 +85,10 @@ fn menu(card: u32, note: usize, sel: Option<usize>, back: Mode) -> Mode {
 #[test]
 fn r_on_board_resumes_the_latest_placed_note() {
     let mut app = board_on(&work(), 1, 12);
-    assert_eq!(press(&mut app, &["r"]), [Effect::Resume(id(12), 1)]);
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::Resume(id(12), Pick::Latest(Some(1)))]
+    );
     assert_eq!(app.status.as_deref(), Some("jumping..."));
     let buf = render(&app, 80, 24);
     assert_no_colour(&buf);
@@ -89,41 +101,65 @@ fn r_skips_a_newer_unplaced_note() {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/jump/W-14.md");
     fs::copy(from, fx.board_dir.join("W-14.md")).unwrap();
     let mut app = board_on(&fx, 1, 14);
-    assert_eq!(press(&mut app, &["r"]), [Effect::Resume(id(14), 1)]);
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::Resume(id(14), Pick::Latest(Some(1)))]
+    );
 }
 
 #[test]
-fn board_r_without_a_placed_note_shows_no_note_yet() {
+fn board_r_without_a_placed_note_still_asks_for_the_card_session() {
     let mut app = board_on(&work(), 0, 11);
-    assert!(press(&mut app, &["r"]).is_empty());
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::Resume(id(11), Pick::Latest(None))]
+    );
+    assert!(update(&mut app, Input::Done(Outcome::NoNote)).is_empty());
     assert_eq!(app.mode, no_note_yet(Mode::Board));
+    assert_eq!(app.status, None);
 }
 
 #[test]
 fn detail_r_targets_the_selected_timeline_note_when_the_timeline_has_focus() {
     let mut app = board_on(&work(), 1, 12);
     press(&mut app, &["o", "tab", "tab"]);
-    assert_eq!(press(&mut app, &["r"]), [Effect::Resume(id(12), 0)]);
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::Resume(id(12), Pick::Note(0))]
+    );
     press(&mut app, &["z"]);
-    assert_eq!(press(&mut app, &["r"]), [Effect::Resume(id(12), 1)]);
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::Resume(id(12), Pick::Latest(Some(1)))]
+    );
     press(&mut app, &["z", "tab"]);
-    assert_eq!(press(&mut app, &["r"]), [Effect::Resume(id(12), 1)]);
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::Resume(id(12), Pick::Latest(Some(1)))]
+    );
 }
 
 #[test]
 fn detail_opens_on_the_newest_note_as_target() {
     let mut app = board_on(&work(), 1, 12);
     press(&mut app, &["o"]);
-    assert_eq!(press(&mut app, &["r"]), [Effect::Resume(id(12), 1)]);
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::Resume(id(12), Pick::Latest(Some(1)))]
+    );
 }
 
 #[test]
-fn detail_r_without_notes_shows_no_note_yet() {
+fn detail_r_without_notes_shows_no_note_yet_when_nothing_is_linked() {
     let mut app = board_on(&work(), 0, 11);
     press(&mut app, &["o"]);
     let detail = app.mode.clone();
     assert!(matches!(detail, Mode::Detail { .. }));
-    assert!(press(&mut app, &["r"]).is_empty());
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::Resume(id(11), Pick::Latest(None))]
+    );
+    update(&mut app, Input::Done(Outcome::NoNote));
     assert_eq!(app.mode, no_note_yet(detail));
 }
 
@@ -131,7 +167,10 @@ fn detail_r_without_notes_shows_no_note_yet() {
 fn resume_follows_the_configured_key() {
     let mut app = board_on(&work(), 1, 12);
     app.keys = KeyMap::build(&[("resume".into(), vec!["g".into()])]).0;
-    assert_eq!(press(&mut app, &["g"]), [Effect::Resume(id(12), 1)]);
+    assert_eq!(
+        press(&mut app, &["g"]),
+        [Effect::Resume(id(12), Pick::Latest(Some(1)))]
+    );
     let effects = press(&mut app, &["r"]);
     assert!(!effects.iter().any(|e| matches!(e, Effect::Resume(..))));
 }
@@ -283,13 +322,19 @@ fn tui_stays_usable_after_the_message() {
     assert_eq!(app.mode, Mode::Board);
     press(&mut app, &["l"]);
     assert_eq!(app.sel.card, Some(id(9)));
-    assert_eq!(press(&mut app, &["r"]), [Effect::Resume(id(9), 0)]);
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::Resume(id(9), Pick::Latest(Some(0)))]
+    );
 }
 
 #[test]
 fn ts7_7_jumping_status_is_cleared() {
     let mut app = board_on(&work(), 1, 12);
-    assert_eq!(press(&mut app, &["r"]), [Effect::Resume(id(12), 1)]);
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::Resume(id(12), Pick::Latest(Some(1)))]
+    );
     update(
         &mut app,
         not_jumped(PaneStatus::NotResponding, Some(BILLING)),
@@ -301,7 +346,8 @@ fn ts7_7_jumping_status_is_cleared() {
 fn dead_session_with_resume_on_shows_the_menu_with_nothing_selected() {
     let mut app = board_on(&work(), 1, 12);
     press(&mut app, &["r"]);
-    assert!(update(&mut app, Input::Done(Outcome::Dead(id(12), 1))).is_empty());
+    let dead = Outcome::Dead(id(12), place(&work(), 12, 1));
+    assert!(update(&mut app, Input::Done(dead)).is_empty());
     assert_eq!(app.mode, menu(12, 1, None, Mode::Board));
     assert_eq!(app.status, None);
     let buf = render(&app, 80, 24);
@@ -354,7 +400,8 @@ fn menu_pick_resumes_in_a_new_pane_tab_or_workspace() {
     ] {
         let mut app = board_on(&work(), 1, 12);
         app.mode = menu(12, 1, None, Mode::Board);
-        assert_eq!(press(&mut app, keys), [Effect::ResumeIn(id(12), 1, target)]);
+        let effect = Effect::ResumeIn(id(12), place(&work(), 12, 1), target);
+        assert_eq!(press(&mut app, keys), [effect]);
         assert_eq!(app.mode, Mode::Board);
         assert_eq!(app.status.as_deref(), Some("resuming..."));
     }
@@ -412,8 +459,7 @@ fn resume_on(
     fake: &FakeRunner,
 ) -> Outcome {
     let env = if herdr { in_herdr(fx) } else { fx.env.clone() };
-    let board = fx.board();
-    run_resume(&env, board.card(id(card)).unwrap(), note, resume, fake)
+    run_resume(&env, id(card), &place(fx, card, note), resume, fake)
 }
 
 /// Rewrites every `cwd=` of W-12 to `to`.
@@ -528,7 +574,7 @@ fn pane_running_another_session_and_no_pane_running_the_note_session_gives_the_m
     let fake = dead(&fx.home).on("pane get w4V:p9", Answer::ok(&other));
     assert_eq!(
         resume_on(&fx, 12, 1, true, true, &fake),
-        Outcome::Dead(id(12), 1)
+        Outcome::Dead(id(12), place(&fx, 12, 1))
     );
 }
 
@@ -596,7 +642,7 @@ fn dead_session_with_resume_on_gives_the_menu_and_creates_nothing() {
     let fake = dead(&fx.home);
     assert_eq!(
         resume_on(&fx, 12, 1, true, true, &fake),
-        Outcome::Dead(id(12), 1)
+        Outcome::Dead(id(12), place(&fx, 12, 1))
     );
     let calls = fake.calls();
     assert!(
@@ -705,7 +751,7 @@ fn run_resume_uses_the_given_note() {
     let fake = dead(&fx.home);
     assert_eq!(
         resume_on(&fx, 15, 0, true, true, &fake),
-        Outcome::Dead(id(15), 0)
+        Outcome::Dead(id(15), place(&fx, 15, 0))
     );
     assert_eq!(fake.calls()[0], "pane get w4V:p8");
 }
@@ -949,5 +995,99 @@ fn config_from_1_0_0_warns_about_jump_while_r_resumes_and_enter_does_nothing() {
     };
     assert!(press(&mut app, &["enter"]).is_empty());
     assert_eq!(app.mode, Mode::Board);
-    assert_eq!(press(&mut app, &["r"]), [Effect::Resume(id(12), 1)]);
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::Resume(id(12), Pick::Latest(Some(1)))]
+    );
+}
+
+const LINKED: &str = "33333333-3333-4333-8333-333333333333";
+
+/// Links `session` to `work`'s card `card` at `at` from pane `pane` in `BILLING`, as `/bs-card`,
+/// `/bs-link` and `/bs-park` do.
+fn link(fx: &TuiFixture, session: &str, card: u32, pane: &str, at: &str) {
+    let r = SessionRef {
+        card: id(card),
+        board: "work".into(),
+        pane: Some(pane.into()),
+        cwd: Some(BILLING.into()),
+        set_at: parse_stamp(at, &TimeZone::UTC).unwrap(),
+    };
+    write_reference(&fx.env, session, &r).unwrap();
+}
+
+/// W-15 in Doing without a note, as `/bs-card` creates it.
+fn w15_bare(fx: &TuiFixture) {
+    let text = "---\ncolumn: Doing\ntemplate: Feature\ncreated: 2026-10-08T08:00:00+03:00\n---\n\
+                # just created\n";
+    fs::write(fx.board_dir.join("W-15.md"), text).unwrap();
+}
+
+#[test]
+fn r_on_a_card_without_notes_jumps_to_the_session_linked_to_it() {
+    let fx = work();
+    w15_bare(&fx);
+    link(&fx, SESSION, 15, "w4V:p9", "2026-10-08T11:00:00+03:00");
+    let fake = agent_pane().on("agent focus w4V:p9", Answer::ok(""));
+    let (mut rt, guard, events) = recording(&fx, 15, false, fake);
+    events.push([Ev::Key("r")]);
+    assert_eq!(rt.run(), 0);
+    assert_eq!(
+        *guard.0.borrow(),
+        ["enter", "pane get w4V:p9", "agent focus w4V:p9", "leave"]
+    );
+}
+
+#[test]
+fn r_without_a_note_or_a_link_says_no_note_yet_without_asking_herdr() {
+    let fx = work();
+    w15_bare(&fx);
+    link(&fx, SESSION, 12, "w4V:p9", "2026-10-08T11:00:00+03:00");
+    let (mut rt, guard, _events) = recording(&fx, 15, false, FakeRunner::new());
+    assert_eq!(rt.dispatch(Input::Key(key("r"))), None);
+    assert!(guard.0.borrow().is_empty(), "{:?}", guard.0.borrow());
+    assert_eq!(rt.app().mode, no_note_yet(Mode::Board));
+}
+
+#[test]
+fn a_link_newer_than_the_latest_note_is_resumed_instead_of_it() {
+    let fx = work();
+    w15_in(&fx, &fx.home);
+    let card = fx.board().card(id(15)).unwrap().clone();
+    let latest = |fx: &TuiFixture| resume_place(&fx.env, "work", &card, Pick::Latest(Some(1)));
+    let linked = Place {
+        cwd: Some(BILLING.into()),
+        herdr: Some(HerdrPlace {
+            pane: "w4V:p7".into(),
+            tab: None,
+            workspace: None,
+        }),
+        session: Some(LINKED.into()),
+    };
+    link(&fx, LINKED, 15, "w4V:p7", "2026-10-08T11:00:00+03:00");
+    assert_eq!(latest(&fx), Some(linked));
+    // A link as old as the note, or older, leaves the note.
+    for at in ["2026-10-08T10:00:00+03:00", "2026-10-08T09:30:00+03:00"] {
+        link(&fx, LINKED, 15, "w4V:p7", at);
+        assert_eq!(latest(&fx), Some(place(&fx, 15, 1)), "{at}");
+    }
+}
+
+#[test]
+fn the_selected_timeline_note_is_resumed_even_with_a_newer_link() {
+    let fx = work();
+    w15_in(&fx, &fx.home);
+    link(&fx, LINKED, 15, "w4V:p7", "2026-10-08T11:00:00+03:00");
+    let card = fx.board().card(id(15)).unwrap().clone();
+    assert_eq!(
+        resume_place(&fx.env, "work", &card, Pick::Note(0)),
+        Some(place(&fx, 15, 0))
+    );
+    assert_eq!(
+        resume_place(&fx.env, "work", &card, Pick::Latest(Some(1)))
+            .unwrap()
+            .session
+            .as_deref(),
+        Some(LINKED)
+    );
 }

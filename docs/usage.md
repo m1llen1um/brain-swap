@@ -206,7 +206,7 @@ The note shown is the selected note of the timeline while the timeline has focus
 
 ### Resuming a session
 
-`r` acts on the card's latest note with a place, or in card detail on the note shown. That note must come from a Claude Code session parked inside herdr, which records the session and its pane; otherwise `r` says `no session to resume`. Outside herdr it prints `not in herdr` and the note's folder.
+`r` acts on the card's latest session: the one in its latest note with a place, or the session last linked to the card by `/bs-card`, `/bs-link` or `/bs-park` when that link is newer. So `r` reaches a session right after `/bs-card` or `/bs-link`, before any park. In card detail it acts the same on the latest note, and on the selected note when the timeline has focus. The note or link must come from a Claude Code session inside herdr, which records the session and its pane; otherwise `r` says `no session to resume`, and with neither a note nor a link, `no note yet`. Outside herdr it prints `not in herdr` and the folder.
 
 When a herdr pane runs the session, `r` focuses that pane and the board closes. herdr sees the session through its Claude integration (`herdr integration install claude`).
 
@@ -216,7 +216,7 @@ When no pane runs the session and resume is off (the default), `r` says how to t
 - `new tab` opens a tab in that workspace.
 - `new workspace` opens a herdr workspace labelled with the card ID.
 
-Pick a row with `j` `k` and press `enter`, or press `esc` to create nothing. The new pane starts in the note's folder and runs `claude --resume <session>`, the board closes and the new pane has focus. The next `r` on the card jumps to it. If the note's folder no longer exists, `r` says `folder <path> is gone` and shows no menu.
+Pick a row with `j` `k` and press `enter`, or press `esc` to create nothing. The new pane starts in the folder of the note or link and runs `claude --resume <session>`, the board closes and the new pane has focus. The next `r` on the card jumps to it. If that folder no longer exists, `r` says `folder <path> is gone` and shows no menu.
 
 ### The trash
 

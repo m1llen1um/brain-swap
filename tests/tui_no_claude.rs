@@ -4,8 +4,8 @@ mod common;
 
 use brain_swap::adapters::runner::FakeRunner;
 use brain_swap::core::model::CardId;
-use brain_swap::tui::app::{Effect, Input, Mode, Outcome, update};
-use brain_swap::tui::runtime::run_resume;
+use brain_swap::tui::app::{Effect, Input, Mode, Outcome, Pick, update};
+use brain_swap::tui::runtime::{resume_place, run_resume};
 use common::spawn::{Scenario, brain_swap};
 use common::tui::{TuiFixture, key};
 use std::fs;
@@ -68,13 +68,19 @@ fn tui_card_parked_from_a_shell_has_no_session_to_resume_but_jumps_from_the_cli(
     update(&mut app, Input::Reloaded(fx.board()));
     assert_eq!(
         update(&mut app, Input::Key(key("r"))),
-        [Effect::Resume(w12, 0)]
+        [Effect::Resume(w12, Pick::Latest(Some(0)))]
     );
     let fake = FakeRunner::new();
     let mut env = fx.env.clone();
     env.herdr_env = Some("1".into());
     let board = fx.board();
-    let outcome = run_resume(&env, board.card(w12).unwrap(), 0, true, &fake);
+    let place = resume_place(
+        &env,
+        "work",
+        board.card(w12).unwrap(),
+        Pick::Latest(Some(0)),
+    );
+    let outcome = run_resume(&env, w12, &place.unwrap(), true, &fake);
     assert!(
         matches!(outcome, Outcome::NoSession(Some(_))),
         "{outcome:?}"

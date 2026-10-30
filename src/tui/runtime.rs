@@ -18,7 +18,7 @@ use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
 
 use super::Prepared;
-use super::app::{App, Effect, Input, Mode, Outcome, update};
+use super::app::{App, Effect, Input, Mode, Outcome, Pick, update};
 use super::editor::{Launcher, edit_card};
 use super::view_frame;
 use crate::adapters::claude::resume_command;
@@ -30,7 +30,8 @@ use crate::core::board;
 use crate::core::env::Env;
 use crate::core::error::Result;
 use crate::core::log;
-use crate::core::model::{Card, CardId, NewNote};
+use crate::core::model::{Card, CardId, HerdrPlace, NewNote, Place};
+use crate::core::session::newest_reference;
 use crate::core::store::{
     CreateRequest, add_todo, create, edit_columns, move_card, park, restore_card, toggle_todo,
     trash_card,
@@ -103,18 +104,46 @@ pub struct Parts {
     pub clipboard: Box<dyn Clipboard>,
 }
 
-/// The resume key on `card.notes[note]`: outside herdr, or for a note without a pane or a
+/// The place `pick` of `card` on `board` resumes. `Latest` takes the session last linked to the
+/// card (by a create, link or park) when it is newer than the note, the note on a tie. `None`
+/// when there is neither.
+pub fn resume_place(env: &Env, board: &str, card: &Card, pick: Pick) -> Option<Place> {
+    let (note, linked) = match pick {
+        Pick::Note(i) => return card.notes.get(i).map(|n| n.place.clone()),
+        Pick::Latest(i) => (
+            i.and_then(|i| card.notes.get(i)),
+            newest_reference(env, board, card.id),
+        ),
+    };
+    let Some((session, r)) = linked else {
+        return note.map(|n| n.place.clone());
+    };
+    let since = r.set_at.timestamp();
+    if let Some(n) = note.filter(|n| n.at.as_ref().is_some_and(|at| at.timestamp() >= since)) {
+        return Some(n.place.clone());
+    }
+    Some(Place {
+        cwd: r.cwd,
+        herdr: r.pane.map(|pane| HerdrPlace {
+            pane,
+            tab: None,
+            workspace: None,
+        }),
+        session: Some(session),
+    })
+}
+
+/// The resume key on `place` of card `id`: outside herdr, or for a place without a pane or a
 /// valid session, says so with no herdr call; else locates the session and focuses it within
 /// one budget. A dead session gives the hint when `resume` is off, else the menu once its
 /// folder is known to exist.
 pub fn run_resume(
     env: &Env,
-    card: &Card,
-    note: usize,
+    id: CardId,
+    place: &Place,
     resume: bool,
     runner: &dyn Runner,
 ) -> Outcome {
-    let place = &card.notes[note].place;
     let cwd = place.cwd.clone();
     if !env.herdr_active() {
         return Outcome::NotJumped(PaneStatus::OutsideHerdr, cwd);
@@ -132,7 +161,7 @@ pub fn run_resume(
         },
         PaneStatus::Closed if !resume => Outcome::ResumeOff(env.config_file(), cwd),
         PaneStatus::Closed => match cwd {
-            Some(dir) if dir.is_dir() => Outcome::Dead(card.id, note),
+            Some(dir) if dir.is_dir() => Outcome::Dead(id, place.clone()),
             Some(dir) => Outcome::FolderGone(dir),
             None => Outcome::NoSession(None),
         },
@@ -335,14 +364,18 @@ impl<B: Backend> Runtime<B> {
                     };
                     self.dispatch(input);
                 }
-                Effect::Resume(id, note) => {
+                Effect::Resume(id, pick) => {
                     // One frame first, so `jumping...` shows while herdr answers.
                     let _ = self.draw();
                     let Some(card) = self.app.board.card(id) else {
                         continue;
                     };
-                    let outcome =
-                        run_resume(&self.env, card, note, self.resume, &*self.parts.runner);
+                    let outcome = match resume_place(&self.env, &self.app.board.name, card, pick) {
+                        Some(place) => {
+                            run_resume(&self.env, id, &place, self.resume, &*self.parts.runner)
+                        }
+                        None => Outcome::NoNote,
+                    };
                     // Focus first, then exit: `Jumped` quits through the quit path,
                     // and `run` restores once on the way to exit 0; any other outcome never restores.
                     if let Some(code) = self.dispatch(Input::Done(outcome)) {
@@ -396,13 +429,13 @@ impl<B: Backend> Runtime<B> {
                     self.dispatch(Input::Done(outcome));
                 }
                 // Runs in the pane the create answer names, never the board's own.
-                Effect::ResumeIn(id, note, target) => {
+                Effect::ResumeIn(id, place, target) => {
                     let _ = self.draw();
-                    let place = self.app.board.card(id).and_then(|c| c.notes.get(note));
-                    let Some((cwd, command)) = place.and_then(|n| {
-                        let command = resume_command(n.place.session.as_deref()?)?;
-                        Some((n.place.cwd.as_ref()?, command))
-                    }) else {
+                    let Some((cwd, command)) = place
+                        .cwd
+                        .as_ref()
+                        .zip(place.session.as_deref().and_then(resume_command))
+                    else {
                         continue;
                     };
                     let label = id.to_string();

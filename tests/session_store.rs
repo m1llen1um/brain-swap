@@ -6,8 +6,8 @@ use brain_swap::core::env::Env;
 use brain_swap::core::error::Error;
 use brain_swap::core::model::{CardId, SessionRef};
 use brain_swap::core::session::{
-    IdCheck, PaneHint, Resolution, check_id, read_pane_hint, read_reference, resolve,
-    valid_pane_id, write_reference,
+    IdCheck, PaneHint, Resolution, check_id, newest_reference, read_pane_hint, read_reference,
+    resolve, valid_pane_id, write_reference,
 };
 use brain_swap::core::time::{format_stamp, parse_stamp};
 use common::env::core_env;
@@ -408,4 +408,32 @@ fn hint_outlives_session_change_without_park() {
     write_reference(&env, "old", &sref("W-11", Some("w4V:p11"), None)).unwrap();
     assert_eq!(read_reference(&env, "new"), None);
     assert_eq!(read_pane_hint(&env, "w4V:p11"), hint("W-11", "old"));
+}
+
+#[test]
+fn newest_reference_is_the_session_last_set_on_the_card_of_that_board() {
+    let home = tempfile::tempdir().unwrap();
+    let env = core_env(home.path(), NOW);
+    let at = |card: &str, board: &str, stamp: &str| SessionRef {
+        board: board.into(),
+        set_at: parse_stamp(stamp, &TimeZone::UTC).unwrap(),
+        ..sref(card, Some("w4V:p9"), Some("/x"))
+    };
+    let older = at("W-12", "work", "2026-10-08T10:00:00+03:00");
+    let newer = at("W-12", "work", "2026-10-08T11:00:00+03:00");
+    write_reference(&env, "s1", &older).unwrap();
+    write_reference(&env, "s2", &newer).unwrap();
+    write_reference(&env, "s3", &at("W-12", "home", "2026-10-08T12:00:00+03:00")).unwrap();
+    write_reference(&env, "s4", &at("W-7", "work", "2026-10-08T12:00:00+03:00")).unwrap();
+    write_raw(&env, "s5.toml", b"card = 3\n");
+    let w12 = CardId::parse("W-12").unwrap();
+    assert_eq!(
+        newest_reference(&env, "work", w12),
+        Some(("s2".to_string(), newer))
+    );
+    assert_eq!(
+        newest_reference(&env, "work", CardId::parse("W-99").unwrap()),
+        None
+    );
+    assert_eq!(newest_reference(&env, "personal", w12), None);
 }

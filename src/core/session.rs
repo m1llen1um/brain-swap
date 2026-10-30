@@ -146,6 +146,21 @@ pub fn read_reference(env: &Env, session: &str) -> Option<SessionRef> {
     })
 }
 
+/// The session whose reference names `card` on `board` with the latest `set_at`, and that
+/// reference; `None` when no session last parked, linked or created the card.
+pub fn newest_reference(env: &Env, board: &str, card: CardId) -> Option<(String, SessionRef)> {
+    fs::read_dir(env.sessions_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let session = e.file_name().to_str()?.strip_suffix(".toml")?.to_string();
+            let r = read_reference(env, &session)?;
+            (r.card == card && r.board == board).then_some((session, r))
+        })
+        .max_by_key(|(_, r)| r.set_at.timestamp())
+}
+
 /// The pane hint `panes/<pane>`: the card and session last set in that pane.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaneHint {

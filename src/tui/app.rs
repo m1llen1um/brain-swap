@@ -117,6 +117,15 @@ impl Detail {
         }
     }
 
+    /// The session `resume` acts on: the timeline's selected note, else the latest note's
+    /// against the card's linked one.
+    pub fn pick(&self, card: &Card) -> Pick {
+        match self.shown(card) {
+            Some(i) if i + 1 < card.notes.len() => Pick::Note(i),
+            latest => Pick::Latest(latest),
+        }
+    }
+
     /// Keeps each cursor within `card`.
     fn clamp(&mut self, card: &Card) {
         let last = |n: usize| n.saturating_sub(1);
@@ -219,11 +228,10 @@ pub enum Mode {
         sel: usize,
         back: Box<Mode>,
     },
-    /// Where to resume the dead session of the card's note; `sel` indexes `RESUME_MENU`, none
-    /// at first.
+    /// Where to resume the dead session at `place`; `sel` indexes `RESUME_MENU`, none at first.
     ResumeMenu {
         card: CardId,
-        note: usize,
+        place: Place,
         sel: Option<usize>,
         back: Box<Mode>,
     },
@@ -299,12 +307,23 @@ pub enum Outcome {
     NoSession(Option<PathBuf>),
     /// The session is dead and resume is off: the config file to turn it on in, the folder.
     ResumeOff(PathBuf, Option<PathBuf>),
-    /// The session of the card's note is dead, resume is on and its folder exists.
-    Dead(CardId, usize),
+    /// The session at the place is dead, resume is on and its folder exists.
+    Dead(CardId, Place),
+    /// The card has no note with a place and no session linked to it.
+    NoNote,
     /// The dead session's folder no longer exists.
     FolderGone(PathBuf),
     /// The column editor's change is written.
     Columns(ColumnOp),
+}
+
+/// The session `resume` acts on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    /// The newer of this note, if any, and the session last linked to the card.
+    Latest(Option<usize>),
+    /// This note: the timeline's selected one.
+    Note(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -317,10 +336,10 @@ pub enum Effect {
     },
     Edit(CardId),
     LoadBoard(String),
-    /// The card and the index into its `notes`.
-    Resume(CardId, usize),
-    /// Resumes the dead session of the card's note at the target.
-    ResumeIn(CardId, usize, Target),
+    /// The card and which of its sessions to jump to or resume.
+    Resume(CardId, Pick),
+    /// Resumes the dead session at the place in the target.
+    ResumeIn(CardId, Place, Target),
     Trash(CardId),
     LoadTrash,
     Restore(CardId, String),
@@ -617,11 +636,11 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             return Vec::new();
         }
         // Over the mode the resume started from.
-        Input::Done(Outcome::Dead(card, note)) => {
+        Input::Done(Outcome::Dead(card, place)) => {
             app.status = None;
             app.mode = Mode::ResumeMenu {
                 card,
-                note,
+                place,
                 sel: None,
                 back: Box::new(app.mode.clone()),
             };
@@ -632,7 +651,8 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             | Outcome::FocusFailed(..)
             | Outcome::NoSession(_)
             | Outcome::ResumeOff(..)
-            | Outcome::FolderGone(_)),
+            | Outcome::FolderGone(_)
+            | Outcome::NoNote),
         ) => {
             app.status = None;
             if let Some(text) = resume_message(&outcome) {
@@ -1010,26 +1030,20 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             app.mode = Mode::Board;
             Vec::new()
         }
-        // Board targets the jump note, Detail the note shown; no card, no resume.
+        // Board targets the jump note, Detail the note shown, each against the card's linked
+        // session; no card, no resume.
         (Mode::Board | Mode::Detail(_), Some(Action::Resume)) => {
             let target = match &app.mode {
-                Mode::Detail(d) => app.board.card(d.card).map(|c| (c.id, d.shown(c))),
-                _ => app.selected_card().map(|c| (c.id, c.jump_note())),
+                Mode::Detail(d) => app.board.card(d.card).map(|c| (c.id, d.pick(c))),
+                _ => app
+                    .selected_card()
+                    .map(|c| (c.id, Pick::Latest(c.jump_note()))),
             };
-            match target {
-                Some((card, Some(note))) => {
-                    app.status = Some("jumping...".into());
-                    vec![Effect::Resume(card, note)]
-                }
-                Some((_, None)) => {
-                    app.mode = Mode::Message {
-                        text: "no note yet".into(),
-                        back: Box::new(app.mode.clone()),
-                    };
-                    Vec::new()
-                }
-                None => Vec::new(),
-            }
+            let Some((card, pick)) = target else {
+                return Vec::new();
+            };
+            app.status = Some("jumping...".into());
+            vec![Effect::Resume(card, pick)]
         }
         // A text field, as the title.
         (Mode::TodoInput { card, buf, back }, a) => match a {
@@ -1193,7 +1207,7 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
         (
             Mode::ResumeMenu {
                 card,
-                note,
+                place,
                 sel,
                 back,
             },
@@ -1203,7 +1217,7 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
                 (Action::Confirm, None) => return Vec::new(),
                 (Action::Confirm, Some(i)) => {
                     app.status = Some("resuming...".into());
-                    vec![Effect::ResumeIn(*card, *note, RESUME_MENU[*i].0)]
+                    vec![Effect::ResumeIn(*card, place.clone(), RESUME_MENU[*i].0)]
                 }
                 _ => Vec::new(),
             };
@@ -1240,6 +1254,7 @@ pub fn resume_message(outcome: &Outcome) -> Option<String> {
         Outcome::NoSession(cwd) => ("no session to resume".into(), cwd),
         Outcome::ResumeOff(_, cwd) => ("session not running".into(), cwd),
         Outcome::FolderGone(cwd) => return Some(format!("folder {} is gone", cwd.display())),
+        Outcome::NoNote => return Some("no note yet".into()),
         _ => return None,
     };
     let mut lines = vec![first];
