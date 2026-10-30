@@ -8,7 +8,7 @@ use brain_swap::core::model::CardId;
 use brain_swap::core::store::trash_card;
 use brain_swap::tui::app::{App, Effect, Input, MenuPurpose, Mode, Selection, update};
 use common::bytes::with_history;
-use common::tui::{TuiFixture, assert_no_colour, detail, key, press, render, rows};
+use common::tui::{TuiFixture, assert_no_colour, detail, key, modal, press, render, rows};
 use std::fs;
 use std::time::{Duration, SystemTime};
 
@@ -65,6 +65,13 @@ fn screen(app: &App) -> Vec<String> {
     rows(&buf)
 }
 
+/// The rows of the box the mode opens in, at 80x24.
+fn boxed(app: &App) -> Vec<String> {
+    let buf = render(app, 80, 24);
+    assert_no_colour(&buf);
+    modal(&buf)
+}
+
 #[test]
 fn delete_in_card_detail_asks_to_confirm_naming_the_card() {
     let fx = TuiFixture::new(Some("work_example"));
@@ -72,9 +79,13 @@ fn delete_in_card_detail_asks_to_confirm_naming_the_card() {
     press(&mut app, &["o"]);
     assert_eq!(press(&mut app, &["d"]), []);
     assert_eq!(app.mode, confirm("W-12", w12_detail()));
-    let rows = screen(&app);
-    assert_eq!(rows[0], " Delete W-12 migrate invoices to v13?");
-    assert_eq!(rows[1], " enter delete  esc cancel");
+    assert_eq!(
+        boxed(&app),
+        [
+            " Delete W-12 migrate invoices to v13?",
+            " enter delete  esc cancel"
+        ]
+    );
 }
 
 #[test]
@@ -83,7 +94,7 @@ fn delete_on_the_board_asks_the_same_confirmation() {
     let mut app = board_on_w12(&fx);
     assert_eq!(press(&mut app, &["d"]), []);
     assert_eq!(app.mode, confirm("W-12", Mode::Board));
-    assert_eq!(screen(&app)[0], " Delete W-12 migrate invoices to v13?");
+    assert_eq!(boxed(&app)[0], " Delete W-12 migrate invoices to v13?");
 }
 
 #[test]
@@ -244,7 +255,7 @@ fn enter_in_the_trash_lists_every_column_starting_on_the_stored_one() {
         }
     );
     assert_eq!(
-        screen(&app)[..4],
+        boxed(&app),
         [
             " restore W-12 migrate invoices to v13 to:",
             " Todo",
@@ -268,11 +279,11 @@ fn menu_starts_on_the_first_column_when_the_board_lacks_the_stored_one() {
     app.mode = Mode::Trash { sel: at("W-5") };
     press(&mut app, &["enter"]);
     assert!(matches!(app.mode, Mode::ColumnMenu { sel: 1, .. }));
-    assert_eq!(screen(&app)[2], ">Doing (current)");
+    assert_eq!(boxed(&app)[2], ">Doing (current)");
     app.mode = Mode::Trash { sel: at("W-6") };
     press(&mut app, &["enter"]);
     assert!(matches!(app.mode, Mode::ColumnMenu { sel: 0, .. }));
-    assert_eq!(screen(&app)[1..4], [">Todo", " Doing", " Done"]);
+    assert_eq!(boxed(&app)[1..], [">Todo", " Doing", " Done"]);
 }
 
 #[test]

@@ -189,6 +189,8 @@ Run `brain-swap` with no arguments. Default keys:
 
 `?` works in the board, card detail, the trash and the column editor. Its first row names the brain-swap version you run. Below it lists the keys of the view you are in: each key, what it does and its config name for rebinding, then any warnings. A row at the bottom of each view shows its keys with a word each, the most used first and as many as fit the width, and `? help` at the right; `hint_line = false` hides it (see [Configuration](#configuration)).
 
+Menus, prompts, messages and help open in a box in the middle of the screen, over the view you opened them from, which stays in sight, dimmed.
+
 ### Card detail
 
 `o` or `enter` on the board opens the card. From the top it shows the card's ID, title, column and the age of its latest note, then the latest note, then three sections: the card's body, its todo list and the timeline of the older notes, newest first. Nothing is edited in place: `e` opens the card file in your editor, as on the board, and `enter` does nothing.

@@ -10,14 +10,12 @@ use ratatui::widgets::{Paragraph, Wrap};
 
 use super::app::{App, Detail, Mode, Section, body_lines};
 use super::view_board::age_ago;
+use super::view_modal::Modal;
 use crate::core::card_file::todos;
 use crate::core::model::{Note, Place};
 use crate::core::time::{Age, Stamp, age, format_stamp};
 
-pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
-    let Mode::Detail(d) = &app.mode else {
-        return;
-    };
+pub fn draw(frame: &mut Frame, area: Rect, app: &App, d: &Detail) {
     let text = lines(app, d, area.width);
     let view = Paragraph::new(text)
         .wrap(Wrap { trim: false })
@@ -219,23 +217,25 @@ pub fn where_line(place: &Place) -> String {
 }
 
 /// ` add a todo item to <ID> <title>` and ` todo: <buf>`, the cursor after the text.
-pub fn draw_todo(frame: &mut Frame, area: Rect, app: &App) {
+pub fn todo(app: &App) -> Modal {
     let Mode::TodoInput { card, buf, .. } = &app.mode else {
-        return;
+        return Modal::default();
     };
     let title = app.board.card(*card).map_or("", |c| c.title.as_str());
     let field = Line::from(format!(" todo: {buf}"));
     let x = u16::try_from(field.width()).unwrap_or(u16::MAX);
-    frame.set_cursor_position((area.x.saturating_add(x), area.y + 1));
     let head = Line::from(format!(" add a todo item to {card} {title}"));
-    frame.render_widget(Paragraph::new(vec![head, field]), area);
+    Modal {
+        lines: vec![head, field],
+        cursor: Some((x, 1)),
+    }
 }
 
 /// ` park a note on <ID> <title>`, then the three fields, the focused one starting `>`, with
 /// the cursor at its end.
-pub fn draw_park(frame: &mut Frame, area: Rect, app: &App) {
+pub fn park(app: &App) -> Modal {
     let Mode::ParkForm { form, .. } = &app.mode else {
-        return;
+        return Modal::default();
     };
     let title = app.board.card(form.card).map_or("", |c| c.title.as_str());
     let mut lines = vec![Line::from(format!(" park a note on {} {title}", form.card))];
@@ -254,6 +254,8 @@ pub fn draw_park(frame: &mut Frame, area: Rect, app: &App) {
     }
     let x = u16::try_from(at.0).unwrap_or(u16::MAX);
     let y = u16::try_from(at.1).unwrap_or(u16::MAX);
-    frame.set_cursor_position((area.x.saturating_add(x), area.y.saturating_add(y)));
-    frame.render_widget(Paragraph::new(lines), area);
+    Modal {
+        lines,
+        cursor: Some((x, y)),
+    }
 }

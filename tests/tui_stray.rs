@@ -7,7 +7,7 @@ use brain_swap::core::model::CardId;
 use brain_swap::tui::app::{App, Input, MenuPurpose, Mode};
 use brain_swap::tui::runtime::Runtime;
 use brain_swap::tui::{TuiStart, prepare};
-use common::tui::{TuiFixture, assert_no_colour, key, render, rows};
+use common::tui::{TuiFixture, assert_no_colour, key, modal, render, rows};
 use ratatui::backend::TestBackend;
 use std::fs;
 
@@ -45,14 +45,21 @@ fn screen(app: &App) -> Vec<String> {
     rows(&buf)
 }
 
+/// The rows of the box the mode opens in, at 80x24.
+fn boxed(app: &App) -> Vec<String> {
+    let buf = render(app, 80, 24);
+    assert_no_colour(&buf);
+    modal(&buf)
+}
+
 #[test]
 fn the_tui_opens_with_a_menu_naming_the_stray_card_and_its_column() {
     let fx = with_strays(&[("W-5", "Old")]);
     let (rt, _, _) = fx.runtime(80, 24);
     assert_eq!(rt.app().mode, menu("W-5", Mode::Board));
-    let rows = screen(rt.app());
+    let rows = boxed(rt.app());
     assert_eq!(
-        rows[..4],
+        rows,
         [
             " move W-5 stray W-5 from Old to:",
             ">Todo",
@@ -102,7 +109,7 @@ fn each_stray_card_gets_its_own_menu_in_card_number_order() {
     assert_eq!(rt.app().mode, menu("W-3", menu("W-5", Mode::Board)));
     keys(&mut rt, &["esc"]);
     assert_eq!(rt.app().mode, menu("W-5", Mode::Board));
-    assert_eq!(screen(rt.app())[0], " move W-5 stray W-5 from Old to:");
+    assert_eq!(boxed(rt.app())[0], " move W-5 stray W-5 from Old to:");
     keys(&mut rt, &["enter"]);
     assert_eq!(rt.app().mode, Mode::Board);
     let strays: Vec<CardId> = rt.app().board.strays().iter().map(|c| c.id).collect();

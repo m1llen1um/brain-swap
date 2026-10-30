@@ -7,7 +7,9 @@ use brain_swap::core::model::CardId;
 use brain_swap::tui::Prepared;
 use brain_swap::tui::app::{App, Effect, Input, Mode, Selection};
 use brain_swap::tui::runtime::Runtime;
-use common::tui::{TuiFixture, assert_no_colour, fake_runtime, key, press, render, rows};
+use common::tui::{
+    TuiFixture, assert_no_colour, fake_runtime, key, modal, modal_area, press, render, rows,
+};
 use ratatui::backend::TestBackend;
 use std::fs;
 
@@ -185,9 +187,9 @@ fn todo_prompt_types_and_enter_adds_the_trimmed_item() {
         &["a", "space", "r", "u", "n", "x", "backspace", "space"],
     );
     press(&mut app, &["g", "a", "t", "e", "q", "j", "?"]);
-    let rows = rows(&render(&app, 80, 24));
+    let rows = modal(&render(&app, 80, 24));
     assert_eq!(
-        rows[..2],
+        rows,
         [" add a todo item to W-4 tidy notes", " todo:  run gateqj?"]
     );
     press(&mut app, &["backspace", "backspace", "backspace"]);
@@ -216,7 +218,9 @@ fn todo_prompt_has_the_cursor_after_the_text() {
     let mut t = ratatui::Terminal::new(TestBackend::new(80, 24)).unwrap();
     t.draw(|f| brain_swap::tui::view_frame::draw(f, &app))
         .unwrap();
-    assert_eq!(t.get_cursor_position().unwrap(), (8, 1).into());
+    let area = modal_area(t.backend().buffer()).unwrap();
+    let at = (area.x + 8, area.y + 1);
+    assert_eq!(t.get_cursor_position().unwrap(), at.into());
 }
 
 #[test]

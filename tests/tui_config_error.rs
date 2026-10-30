@@ -4,7 +4,7 @@ mod common;
 
 use brain_swap::core::time::{Stamp, parse_stamp};
 use brain_swap::tui::app::{App, Effect, Input, Mode, update};
-use common::tui::{NOW, TuiFixture, assert_no_colour, press, render, rows};
+use common::tui::{NOW, TuiFixture, assert_no_colour, modal, press, render, rows};
 use std::path::PathBuf;
 
 const TEXT: &str = "config /h/.config/brain-swap/config.toml:4:7: expected '='";
@@ -28,13 +28,9 @@ fn config_error_any_key_emits_only_quit() {
 #[test]
 fn config_error_screen_shows_error() {
     for (w, h) in [(80, 24), (40, 24)] {
-        let rows = rows(&render(&app(), w, h));
-        let shown: Vec<&str> = rows[..h as usize - 1]
-            .iter()
-            .map(|r| r.trim())
-            .filter(|r| !r.is_empty())
-            .collect();
-        assert_eq!(shown.join(" "), TEXT, "{w}x{h}");
+        // At 40 columns the path is broken inside the word, so compare without the spaces.
+        let shown: String = modal(&render(&app(), w, h)).concat().replace(' ', "");
+        assert_eq!(shown, TEXT.replace(' ', ""), "{w}x{h}");
     }
 }
 

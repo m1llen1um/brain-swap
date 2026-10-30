@@ -1,6 +1,27 @@
 ---
 source: tests/tui_help.rs
-expression: "rows(&buf).join(\"\\n\")"
+expression: text
 ---
- pane closed
- /w
+ work  ~/.local/share/brain-swap/work
+ > Todo (1)                Doing (1)                 Done (1)
+ W-11 invoice PDF shows t  W-12 migrate invoices to  W-9 bump rust-version to
+   no note                   39 min  open the MR, a    1 d  nothing left
+
+
+
+
+
+                                ┌─────────────┐
+                                │ pane closed │
+                                │ /w          │
+                                └─────────────┘
+
+
+
+
+ ------------------------------------------------------------------------------
+ W-11 no note yet
+
+
+
+ o open  r resume  n new  e edit  d delete  t trash  b board  q quit     ? help

@@ -15,7 +15,7 @@ use brain_swap::tui::runtime::{Runtime, resume_place, run_resume};
 use brain_swap::tui::{Prepared, TuiStart, prepare};
 use common::tui::{
     Ev, FakeEvents, FakeGuard, NoLauncher, TuiFixture, assert_no_colour, detail, fake_runtime_with,
-    key, press, render, rows,
+    key, modal, press, render, rows,
 };
 use jiff::tz::TimeZone;
 use ratatui::backend::TestBackend;
@@ -359,7 +359,7 @@ fn dead_session_with_resume_on_shows_the_menu_with_nothing_selected() {
 fn menu_marks_a_row_only_once_it_is_selected() {
     let mut app = board_on(&work(), 1, 12);
     app.mode = menu(12, 1, None, Mode::Board);
-    let none = rows(&render(&app, 80, 24));
+    let none = modal(&render(&app, 80, 24));
     assert!(none[1..4].iter().all(|r| !r.starts_with('>')), "{none:?}");
     for (keys, sel) in [
         (&["j"][..], 0),
@@ -371,7 +371,7 @@ fn menu_marks_a_row_only_once_it_is_selected() {
         assert!(press(&mut app, keys).is_empty());
         assert_eq!(app.mode, menu(12, 1, Some(sel), Mode::Board), "{keys:?}");
     }
-    let picked = rows(&render(&app, 80, 24));
+    let picked = modal(&render(&app, 80, 24));
     assert_eq!(
         picked[..4],
         [

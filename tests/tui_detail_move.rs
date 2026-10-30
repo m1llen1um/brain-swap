@@ -6,7 +6,7 @@ use brain_swap::core::config::load;
 use brain_swap::core::model::CardId;
 use brain_swap::tui::Prepared;
 use brain_swap::tui::app::{App, Effect, Input, MenuPurpose, Mode, Selection};
-use common::tui::{TuiFixture, assert_no_colour, fake_runtime, key, press, render, rows};
+use common::tui::{TuiFixture, assert_no_colour, fake_runtime, key, modal, press, render, rows};
 use std::fs;
 
 const W4: CardId = CardId {
@@ -42,7 +42,7 @@ fn m_opens_the_menu_of_all_columns_on_the_card_column_marked_current() {
     let buf = render(&app, 80, 24);
     assert_no_colour(&buf);
     assert_eq!(
-        rows(&buf)[..4],
+        modal(&buf),
         [
             " move W-4 tidy notes to:",
             ">Todo (current)",
@@ -69,7 +69,7 @@ fn the_menu_starts_on_the_stored_column_matched_as_move_matches() {
         "{:?}",
         app.mode
     );
-    assert_eq!(rows(&render(&app, 80, 24))[2], ">Doing (current)");
+    assert_eq!(modal(&render(&app, 80, 24))[2], ">Doing (current)");
 }
 
 #[test]

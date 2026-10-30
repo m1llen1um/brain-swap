@@ -2,8 +2,26 @@
 source: tests/tui_park_form.rs
 expression: "rows(&buf).join(\"\\n\")"
 ---
- park a note on W-15 park from detail
+ W-15 park from detail (Doing, 1 h ago)
+ note 1/1, 2026-10-08T10:00:00+03:00, 1 h ago, auto
  Doing:      two runs done
              third run pending
->Next:       b
+ Next:       b
  Watch out:
+ Where: /w/p (pane w4V:p9)
+>-- body -----------------------------------------------------------------------
+--┌──────────────────────────────────────────────────────────────────────────┐--
+ n│ park a note on W-15 park from detail                                     │
+--│ Doing:      two runs done                                                │--
+ n│             third run pending                                            │
+  │>Next:       b                                                            │
+  │ Watch out:                                                               │
+  └──────────────────────────────────────────────────────────────────────────┘
+
+
+
+
+
+
+
+ r resume  p park  tab section  space toggle  a add  e edit  m move      ? help

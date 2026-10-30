@@ -6,7 +6,7 @@ use brain_swap::core::board_file::ColumnOp;
 use brain_swap::core::model::CardId;
 use brain_swap::tui::app::{App, Effect, Input, Mode, Selection};
 use brain_swap::tui::runtime::Runtime;
-use common::tui::{TuiFixture, assert_no_colour, key, press, render, rows};
+use common::tui::{TuiFixture, assert_no_colour, key, modal, press, render, rows};
 use ratatui::backend::TestBackend;
 use std::fs;
 
@@ -62,6 +62,13 @@ fn screen(app: &App) -> Vec<String> {
     let buf = render(app, 80, 24);
     assert_no_colour(&buf);
     rows(&buf)
+}
+
+/// The rows of the box the mode opens in, at 80x24.
+fn boxed(app: &App) -> Vec<String> {
+    let buf = render(app, 80, 24);
+    assert_no_colour(&buf);
+    modal(&buf)
 }
 
 #[test]
@@ -124,7 +131,7 @@ fn a_asks_for_the_name_of_a_column_after_the_selected_one() {
             buf: "Rev".into()
         }
     );
-    assert_eq!(screen(&app)[..2], [" new column after Doing", " name: Rev"]);
+    assert_eq!(boxed(&app), [" new column after Doing", " name: Rev"]);
     let effects = press(&mut app, &["i", "e", "w", "enter"]);
     let op = ColumnOp::Add {
         after: "Doing".into(),
@@ -139,7 +146,7 @@ fn e_asks_for_the_new_name_of_the_selected_column() {
     let mut app = TuiFixture::new(Some("work_example")).app();
     app.mode = Mode::Columns { sel: 1 };
     press(&mut app, &["e"]);
-    assert_eq!(screen(&app)[..2], [" rename column Doing", " name:"]);
+    assert_eq!(boxed(&app), [" rename column Doing", " name:"]);
     let effects = press(&mut app, &["A", "enter"]);
     let op = ColumnOp::Rename {
         from: "Doing".into(),

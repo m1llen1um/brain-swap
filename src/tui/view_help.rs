@@ -1,11 +1,10 @@
 //! Help: its title with the version, the keys of the view it was opened from, then all warnings;
 //! and the view's hint row.
 
-use ratatui::Frame;
-use ratatui::layout::Rect;
-use ratatui::widgets::Paragraph;
+use ratatui::text::Line;
 
 use super::app::{App, Mode, context};
+use super::view_modal::Modal;
 use crate::core::keys::{Action, KeyContext, KeyMap};
 
 /// The hint-row word and the help description of `action` in the view of `ctx`.
@@ -121,13 +120,12 @@ pub fn hint_line(ctx: KeyContext, keys: &KeyMap, width: u16) -> String {
     format!("{line:<pad$}{help}")
 }
 
-/// Rows beyond `area` are cut.
-pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
+pub fn modal(app: &App) -> Modal {
     let Mode::Help { back } = &app.mode else {
-        return;
+        return Modal::default();
     };
     let Some(ctx) = context(back) else {
-        return;
+        return Modal::default();
     };
     let keyed: Vec<(String, &str, &str)> = actions(ctx)
         .map(|a| {
@@ -152,5 +150,8 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         rows.push(" warnings:".into());
         rows.extend(warnings.iter().map(|w| format!(" {w}")));
     }
-    frame.render_widget(Paragraph::new(rows.join("\n")), area);
+    Modal {
+        lines: rows.into_iter().map(Line::from).collect(),
+        cursor: None,
+    }
 }

@@ -4,7 +4,8 @@ mod common;
 
 use brain_swap::tui::app::{App, Mode, context};
 use brain_swap::tui::view_help::label;
-use common::tui::{TuiFixture, assert_no_colour, detail, edit_config, press, render, rows};
+use common::tui::{TuiFixture, assert_no_colour, detail, edit_config, modal, press, render, rows};
+use ratatui::style::Modifier;
 
 fn work_example() -> App {
     TuiFixture::new(Some("work_example")).app()
@@ -74,7 +75,7 @@ fn every_cheatsheet_names_the_version_on_its_first_row() {
     }
 }
 
-/// The rows of the cheatsheet `?` opens over `mode`, at 80x24.
+/// The rows of the cheatsheet box `?` opens over `mode`, at 80x24.
 fn cheatsheet(app: App, mode: Mode) -> Vec<String> {
     cheatsheet_at(app, mode, 80, 24)
 }
@@ -83,7 +84,7 @@ fn cheatsheet_at(mut app: App, mode: Mode, width: u16, height: u16) -> Vec<Strin
     app.mode = mode;
     press(&mut app, &["?"]);
     assert!(matches!(app.mode, Mode::Help { .. }), "{:?}", app.mode);
-    rows(&render(&app, width, height))
+    modal(&render(&app, width, height))
 }
 
 #[test]
@@ -91,7 +92,7 @@ fn board_cheatsheet_lists_board_actions_then_help_and_quit() {
     let rows = cheatsheet(work_example(), Mode::Board);
     assert_eq!(rows[0], title());
     assert_eq!(
-        rows[1..18],
+        rows[1..],
         [
             " k, up     select card above          up",
             " j, down   select card below          down",
@@ -109,7 +110,6 @@ fn board_cheatsheet_lists_board_actions_then_help_and_quit() {
             " c         edit columns               columns",
             " ?         this help                  help",
             " q, esc    quit                       quit",
-            "",
         ]
     );
 }
@@ -118,7 +118,7 @@ fn board_cheatsheet_lists_board_actions_then_help_and_quit() {
 fn detail_cheatsheet_lists_detail_actions_not_board_ones() {
     let rows = cheatsheet(work_example(), views()[1].clone());
     assert_eq!(
-        rows[1..21],
+        rows[1..],
         [
             " k, up    up in section               up",
             " j, down  down in section             down",
@@ -139,7 +139,6 @@ fn detail_cheatsheet_lists_detail_actions_not_board_ones() {
             " ctrl+u   scroll up                   scroll_up",
             " ?        this help                   help",
             " q, esc   back to board               quit",
-            "",
         ]
     );
     for name in [
@@ -160,14 +159,13 @@ fn detail_cheatsheet_lists_detail_actions_not_board_ones() {
 fn trash_cheatsheet_lists_trash_actions() {
     let rows = cheatsheet(work_example(), Mode::Trash { sel: 0 });
     assert_eq!(
-        rows[1..7],
+        rows[1..],
         [
             " k, up    select card above  up",
             " j, down  select card below  down",
             " enter    restore card       confirm",
             " ?        this help          help",
             " q, esc   back to board      quit",
-            "",
         ]
     );
 }
@@ -176,7 +174,7 @@ fn trash_cheatsheet_lists_trash_actions() {
 fn column_editor_cheatsheet_lists_the_editor_actions() {
     let rows = cheatsheet(work_example(), Mode::Columns { sel: 1 });
     assert_eq!(
-        rows[1..11],
+        rows[1..],
         [
             " k, up    select column above  up",
             " j, down  select column below  down",
@@ -187,7 +185,6 @@ fn column_editor_cheatsheet_lists_the_editor_actions() {
             " a        add column after     add",
             " ?        this help            help",
             " q, esc   back to board        quit",
-            "",
         ]
     );
 }
@@ -218,17 +215,16 @@ fn every_cheatsheet_shows_the_warnings_after_the_key_rows() {
     app.warnings = vec!["config: unknown key 'colour'".into()];
     app.board.warnings = vec!["W-13: unknown column 'Doign'".into()];
     for mode in views() {
-        // Card detail has the most rows: at 80x24 its second warning is cut.
+        // Card detail has the most rows: at 80x24 its warnings are cut.
         let rows = cheatsheet_at(app.clone(), mode.clone(), 120, 40);
         let quit = rows.iter().position(|r| r.ends_with(" quit")).unwrap();
         assert_eq!(
-            rows[quit + 1..quit + 6],
+            rows[quit + 1..],
             [
                 "",
                 " warnings:",
                 " config: unknown key 'colour'",
                 " W-13: unknown column 'Doign'",
-                "",
             ],
             "{mode:?}"
         );
@@ -248,7 +244,7 @@ fn every_view_action_has_a_cheatsheet_row_and_a_hint_word() {
             let (description, name) =
                 (format!("  {description}"), format!("  {}", a.config_name()));
             assert!(
-                rows[1..23]
+                rows[1..]
                     .iter()
                     .any(|r| r.contains(&description) && r.ends_with(&name)),
                 "{ctx:?} {a:?}: {rows:#?}"
@@ -311,14 +307,15 @@ fn hint_row_shows_the_most_used_keys_first_with_help_at_the_right() {
 }
 
 #[test]
-fn detail_cheatsheet_at_80x24_cuts_the_warnings_after_the_first() {
+fn detail_cheatsheet_at_80x24_keeps_every_key_and_cuts_the_warnings() {
     let mut app = work_example();
     app.warnings = vec!["config: unknown key 'colour'".into()];
     app.board.warnings = vec!["W-13: unknown column 'Doign'".into()];
     let rows = cheatsheet(app, views()[1].clone());
+    assert_eq!(rows.len(), 21);
     assert_eq!(
-        rows[20..],
-        ["", " warnings:", " config: unknown key 'colour'", ""]
+        rows[19..],
+        [" q, esc   back to board               quit", ""]
     );
 }
 
@@ -363,7 +360,7 @@ fn hint_line_false_hides_the_row_in_every_view() {
 }
 
 #[test]
-fn menus_prompts_and_help_have_no_hint_row() {
+fn menus_prompts_and_help_have_no_hint_row_and_dim_the_one_behind() {
     let mut app = work_example();
     for keys in [
         &["n"][..],
@@ -379,8 +376,18 @@ fn menus_prompts_and_help_have_no_hint_row() {
     ] {
         app.mode = Mode::Board;
         press(&mut app, keys);
-        let rows = rows(&render(&app, 80, 24));
-        assert!(!rows.iter().any(|r| r.ends_with("? help")), "{keys:?}");
+        let buf = render(&app, 80, 24);
+        assert!(
+            !modal(&buf).iter().any(|r| r.ends_with("? help")),
+            "{keys:?}"
+        );
+        let hint = rows(&buf).iter().position(|r| r.ends_with("? help"));
+        if let Some(y) = hint {
+            assert!(
+                buf[(1, y as u16)].modifier.contains(Modifier::DIM),
+                "{keys:?}"
+            );
+        }
     }
 }
 
@@ -393,8 +400,8 @@ fn ts7_1_any_key_in_message_returns() {
 
 #[test]
 fn ts7_2_message_shows_each_line() {
-    let rows = rows(&render(&message(), 80, 24));
-    assert_eq!(rows[..2], [" pane closed", " /w"]);
+    let rows = modal(&render(&message(), 80, 24));
+    assert_eq!(rows, [" pane closed", " /w"]);
 }
 
 #[test]
@@ -405,9 +412,11 @@ fn ts7_2_help_and_message_snapshots() {
         for (w, h) in [(80, 24), (120, 40)] {
             let buf = render(&app, w, h);
             assert_no_colour(&buf);
-            // The version changes with each release, the layout does not.
+            // The version changes with each release, the layout does not: the placeholder takes
+            // its width, so the box border stays in place.
+            let version = env!("CARGO_PKG_VERSION");
             let text = rows(&buf).join("\n");
-            let text = text.replace(env!("CARGO_PKG_VERSION"), "<version>");
+            let text = text.replace(version, &format!("{:<1$}", "<v>", version.len()));
             insta::assert_snapshot!(format!("{name}_{w}x{h}"), text);
         }
     }

@@ -18,6 +18,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::layout::Rect;
 use ratatui::style::Color;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -462,6 +463,31 @@ pub fn rows(buf: &Buffer) -> Vec<String> {
     cells
         .chunks(w)
         .map(|r| r.concat().trim_end().to_string())
+        .collect()
+}
+
+/// The inside of the bordered box a menu, prompt, message or help opens in; `None` without one.
+pub fn modal_area(buf: &Buffer) -> Option<Rect> {
+    let at = |x: u16, y: u16| buf[(x, y)].symbol();
+    let (w, h) = (buf.area.width, buf.area.height);
+    let (x0, y0) = (0..h).find_map(|y| (0..w).find(|&x| at(x, y) == "┌").map(|x| (x, y)))?;
+    let x1 = (x0 + 1..w).find(|&x| at(x, y0) == "┐")?;
+    let y1 = (y0 + 1..h).find(|&y| at(x0, y) == "└")?;
+    Some(Rect::new(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1))
+}
+
+/// The rows inside the box, trailing blanks trimmed; empty without one.
+pub fn modal(buf: &Buffer) -> Vec<String> {
+    let Some(r) = modal_area(buf) else {
+        return Vec::new();
+    };
+    (r.top()..r.bottom())
+        .map(|y| {
+            let row: String = (r.left()..r.right())
+                .map(|x| buf[(x, y)].symbol())
+                .collect();
+            row.trim_end().to_string()
+        })
         .collect()
 }
 

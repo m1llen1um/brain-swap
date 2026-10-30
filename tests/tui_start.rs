@@ -7,7 +7,7 @@ use brain_swap::core::error::Error;
 use brain_swap::core::model::CardId;
 use brain_swap::tui::app::{App, Mode};
 use brain_swap::tui::{Prepared, TuiStart, gate, prepare, run};
-use common::tui::{TuiFixture, edit_config, press, render, rows, write_card};
+use common::tui::{TuiFixture, edit_config, modal, press, render, write_card};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
@@ -39,7 +39,7 @@ fn break_config(fx: &TuiFixture) {
 /// The Help rows after ` warnings:`.
 fn help_warnings(app: &mut App) -> Vec<String> {
     press(app, &["?"]);
-    let rows = rows(&render(app, 80, 40));
+    let rows = modal(&render(app, 80, 40));
     let at = rows.iter().position(|r| r == " warnings:").unwrap();
     rows[at + 1..]
         .iter()

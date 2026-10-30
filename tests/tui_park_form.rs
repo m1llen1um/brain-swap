@@ -12,7 +12,7 @@ use brain_swap::tui::app::{App, Draft, Effect, Input, Mode, ParkForm, Selection}
 use brain_swap::tui::runtime::Runtime;
 use common::tui::{
     Desk, FakeGuard, NoLauncher, TuiFixture, assert_no_colour, fake_runtime, fake_runtime_desk,
-    key, press, render, rows,
+    key, modal, modal_area, press, render, rows,
 };
 use ratatui::backend::TestBackend;
 use std::fs;
@@ -126,7 +126,7 @@ fn the_form_holds_the_latest_note_parts() {
     let buf = render(&app, 80, 24);
     assert_no_colour(&buf);
     assert_eq!(
-        rows(&buf)[..4],
+        modal(&buf)[..4],
         [
             " park a note on W-15 park from detail",
             ">Doing:      a",
@@ -144,7 +144,7 @@ fn tab_moves_between_fields_and_typing_edits_the_end_of_the_focused_one() {
     assert_eq!(parts(&app), ["a", " new", "c"]);
     press(&mut app, &["tab", "tab", "x"]);
     assert_eq!(parts(&app), ["ax", " new", "c"]);
-    let rows = rows(&render(&app, 80, 24));
+    let rows = modal(&render(&app, 80, 24));
     assert_eq!(rows[1..3], [">Doing:      ax", " Next:        new"]);
 }
 
@@ -165,7 +165,9 @@ fn the_cursor_is_at_the_end_of_the_focused_field() {
     let mut t = ratatui::Terminal::new(TestBackend::new(80, 24)).unwrap();
     t.draw(|f| brain_swap::tui::view_frame::draw(f, &app))
         .unwrap();
-    assert_eq!(t.get_cursor_position().unwrap(), (14, 3).into());
+    let area = modal_area(t.backend().buffer()).unwrap();
+    let at = (area.x + 14, area.y + 3);
+    assert_eq!(t.get_cursor_position().unwrap(), at.into());
 }
 
 #[test]
@@ -270,7 +272,7 @@ fn a_multi_line_part_shows_its_lines_and_saves_back_unchanged() {
     )]));
     let mut app = form(&fx);
     assert_eq!(
-        rows(&render(&app, 80, 24))[1..3],
+        modal(&render(&app, 80, 24))[1..3],
         [
             ">Doing:      two runs done",
             "             third run pending"

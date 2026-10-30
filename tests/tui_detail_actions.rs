@@ -10,7 +10,7 @@ use brain_swap::tui::app::{App, Draft, Effect, Input, Mode, Selection, card_urls
 use brain_swap::tui::runtime::Runtime;
 use common::tui::{
     Desk, FakeClipboard, FakeGuard, FakeOpener, NoLauncher, TuiFixture, assert_no_colour,
-    fake_runtime_desk, key, no_runner, press, render, rows,
+    fake_runtime_desk, key, modal, no_runner, press, render, rows,
 };
 use ratatui::backend::TestBackend;
 use std::fs;
@@ -161,7 +161,7 @@ fn open_url_with_two_urls_shows_both_to_pick_from() {
     let buf = render(&app, 80, 24);
     assert_no_colour(&buf);
     assert_eq!(
-        rows(&buf)[..3],
+        modal(&buf),
         [
             " open a URL of W-4 tidy notes:",
             &format!(">{PR}"),
@@ -200,7 +200,7 @@ fn open_url_without_a_url_says_so() {
             back: Box::new(detail)
         }
     );
-    assert_eq!(rows(&render(&app, 80, 24))[0], " no URL in this card");
+    assert_eq!(modal(&render(&app, 80, 24)), [" no URL in this card"]);
 }
 
 #[test]
@@ -284,7 +284,8 @@ fn copy_without_a_clipboard_tool_says_none_was_found() {
     keys(&mut rt, &["o", "y"]);
     let text = "no clipboard tool found (wl-copy, xclip or pbcopy)";
     assert!(matches!(&rt.app().mode, Mode::Message { text: t, .. } if t == text));
-    assert_eq!(frame(&mut rt)[0], format!(" {text}"));
+    rt.draw().unwrap();
+    assert_eq!(modal(rt.terminal.backend().buffer()), [format!(" {text}")]);
     keys(&mut rt, &["x"]);
     assert!(matches!(rt.app().mode, Mode::Detail(_)));
 }
