@@ -58,6 +58,22 @@ fn views() -> Vec<Mode> {
     ]
 }
 
+/// The cheatsheet's first row: its name and the running version.
+fn title() -> String {
+    format!(" help  brain-swap {}", env!("CARGO_PKG_VERSION"))
+}
+
+#[test]
+fn every_cheatsheet_names_the_version_on_its_first_row() {
+    for mode in views() {
+        assert_eq!(
+            cheatsheet(work_example(), mode.clone())[0],
+            title(),
+            "{mode:?}"
+        );
+    }
+}
+
 /// The rows of the cheatsheet `?` opens over `mode`, at 80x24.
 fn cheatsheet(app: App, mode: Mode) -> Vec<String> {
     cheatsheet_at(app, mode, 80, 24)
@@ -73,7 +89,7 @@ fn cheatsheet_at(mut app: App, mode: Mode, width: u16, height: u16) -> Vec<Strin
 #[test]
 fn board_cheatsheet_lists_board_actions_then_help_and_quit() {
     let rows = cheatsheet(work_example(), Mode::Board);
-    assert_eq!(rows[0], " help");
+    assert_eq!(rows[0], title());
     assert_eq!(
         rows[1..18],
         [
@@ -389,7 +405,10 @@ fn ts7_2_help_and_message_snapshots() {
         for (w, h) in [(80, 24), (120, 40)] {
             let buf = render(&app, w, h);
             assert_no_colour(&buf);
-            insta::assert_snapshot!(format!("{name}_{w}x{h}"), rows(&buf).join("\n"));
+            // The version changes with each release, the layout does not.
+            let text = rows(&buf).join("\n");
+            let text = text.replace(env!("CARGO_PKG_VERSION"), "<version>");
+            insta::assert_snapshot!(format!("{name}_{w}x{h}"), text);
         }
     }
 }

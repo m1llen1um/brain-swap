@@ -1,8 +1,8 @@
 ---
 source: tests/tui_help.rs
-expression: "rows(&buf).join(\"\\n\")"
+expression: text
 ---
- help
+ help  brain-swap <version>
  k, up     select card above          up
  j, down   select card below          down
  h, left   focus column left          left

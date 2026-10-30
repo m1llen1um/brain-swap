@@ -1,4 +1,5 @@
-//! Help: the keys of the view it was opened from, then all warnings; and the view's hint row.
+//! Help: its title with the version, the keys of the view it was opened from, then all warnings;
+//! and the view's hint row.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -141,7 +142,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         .collect();
     let key_width = keyed.iter().map(|r| r.0.chars().count()).max().unwrap_or(0);
     let text_width = keyed.iter().map(|r| r.1.chars().count()).max().unwrap_or(0);
-    let mut rows = vec![" help".to_string()];
+    let mut rows = vec![format!(" help  brain-swap {}", env!("CARGO_PKG_VERSION"))];
     for (keys, text, name) in &keyed {
         rows.push(format!(" {keys:<key_width$}  {text:<text_width$}  {name}"));
     }
