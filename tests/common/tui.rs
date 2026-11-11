@@ -491,6 +491,17 @@ pub fn modal(buf: &Buffer) -> Vec<String> {
         .collect()
 }
 
+/// Every cell of the box has fg and bg `Color::Reset`, whatever the view behind it shows.
+pub fn assert_modal_no_colour(buf: &Buffer) {
+    let a = modal_area(buf).expect("a box");
+    for y in a.y..a.y + a.height {
+        for x in a.x..a.x + a.width {
+            let c = &buf[(x, y)];
+            assert_eq!((c.fg, c.bg), (Color::Reset, Color::Reset), "cell {x},{y}");
+        }
+    }
+}
+
 /// Every cell has fg and bg `Color::Reset`; every TUI snapshot test calls it.
 pub fn assert_no_colour(buf: &Buffer) {
     for (i, c) in buf.content.iter().enumerate() {

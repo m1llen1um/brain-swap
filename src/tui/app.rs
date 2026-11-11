@@ -6,7 +6,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::adapters::herdr::{LiveSession, PaneStatus, Target};
 use crate::core::board_file::ColumnOp;
-use crate::core::card_file::todos;
+use crate::core::card_file::{body_parts, todos};
 use crate::core::keys::{Action, Key, KeyContext, KeyMap, KeyPress};
 use crate::core::model::{Board, BoardMeta, Card, CardId, Note, Place};
 use crate::core::session::CardSession;
@@ -21,14 +21,6 @@ pub const RESUME_MENU: [(Target, &str); 3] = [
     (Target::Tab, "new tab"),
     (Target::Workspace, "new workspace"),
 ];
-
-/// The card body without its leading and trailing blank lines.
-pub fn body_lines(body: &str) -> Vec<&str> {
-    body.trim_start_matches(['\r', '\n'])
-        .trim_end()
-        .lines()
-        .collect()
-}
 
 #[derive(Debug, Clone)]
 pub struct App {
@@ -63,57 +55,62 @@ pub struct Selection {
     pub card: Option<CardId>,
 }
 
-/// A section of card detail that `next_section` focuses, in tab order.
+/// A row of card detail's sidebar: the three lists, then the parts of the body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
-    Body,
     Todo,
+    Sessions,
     Timeline,
+    /// The part at this index of `body_parts`.
+    Part(usize),
 }
 
-/// Card detail of one card: the focused section, the collapsed ones and where each one is.
+/// The sidebar rows of `card`, in order.
+pub fn sections(card: &Card) -> Vec<Section> {
+    let parts = body_parts(&card.body, &card.history).len();
+    [Section::Todo, Section::Sessions, Section::Timeline]
+        .into_iter()
+        .chain((0..parts).map(Section::Part))
+        .collect()
+}
+
+/// Card detail of one card: the selected sidebar row and where each section's cursor is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detail {
     pub card: CardId,
     pub focus: Section,
-    /// Shown as their heading only.
-    pub collapsed: Vec<Section>,
-    /// Rows the whole view is scrolled by.
+    /// Rows a part's text is scrolled by.
     pub scroll: u16,
-    /// Body lines scrolled past.
-    pub body: u16,
     /// The todo cursor, an index into the card's todo items.
     pub todo: usize,
     /// The timeline cursor, an index into the card's notes below the latest one.
     pub note: usize,
+    /// The sessions cursor, an index into `sessions`.
+    pub session: usize,
+    /// The card's sessions, newest first, as loaded when detail opened.
+    pub sessions: Vec<CardSession>,
 }
 
 impl Detail {
-    /// Detail as it opens: the body focused, nothing collapsed, the timeline on its newest note.
+    /// Detail as it opens: Todo selected, the timeline on its newest note, no sessions yet.
     pub fn open(card: &Card) -> Detail {
         Detail {
             card: card.id,
-            focus: Section::Body,
-            collapsed: Vec::new(),
+            focus: Section::Todo,
             scroll: 0,
-            body: 0,
             todo: 0,
             note: card.notes.len().saturating_sub(2),
+            session: 0,
+            sessions: Vec::new(),
         }
     }
 
-    pub fn expanded(&self, section: Section) -> bool {
-        !self.collapsed.contains(&section)
-    }
-
-    /// The note `resume`, `copy_note` and `promote` act on: the timeline's selected one when the
-    /// expanded timeline has focus, else the latest one.
+    /// The note `resume`, `copy_note` and `promote` act on: the timeline's selected one when
+    /// Timeline is selected, else the latest one.
     pub fn shown(&self, card: &Card) -> Option<usize> {
         let n = card.notes.len();
         match self.focus {
-            Section::Timeline if n >= 2 && self.expanded(Section::Timeline) => {
-                Some(self.note.min(n - 2))
-            }
+            Section::Timeline if n >= 2 => Some(self.note.min(n - 2)),
             _ => n.checked_sub(1),
         }
     }
@@ -127,13 +124,16 @@ impl Detail {
         }
     }
 
-    /// Keeps each cursor within `card`.
+    /// Keeps each cursor within `card`; a part that is gone selects Todo.
     fn clamp(&mut self, card: &Card) {
         let last = |n: usize| n.saturating_sub(1);
-        let lines = u16::try_from(last(body_lines(&card.body).len())).unwrap_or(u16::MAX);
-        self.body = self.body.min(lines);
         self.todo = self.todo.min(last(todos(&card.body).len()));
         self.note = self.note.min(card.notes.len().saturating_sub(2));
+        self.session = self.session.min(last(self.sessions.len()));
+        if !sections(card).contains(&self.focus) {
+            self.focus = Section::Todo;
+            self.scroll = 0;
+        }
     }
 }
 
@@ -292,6 +292,8 @@ pub enum Input {
     TrashLoaded(Vec<Card>),
     /// The sessions herdr reports live, `None` when it did not answer.
     Live(Option<Vec<LiveSession>>),
+    /// The sessions of the card whose detail is open, newest first.
+    Sessions(CardId, Vec<CardSession>),
     /// Pasted text, as the terminal hands it over in one piece.
     Paste(String),
     Done(Outcome),
@@ -589,6 +591,15 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
         }
         Input::Live(live) => {
             app.live = live;
+            return Vec::new();
+        }
+        Input::Sessions(card, sessions) => {
+            if let Mode::Detail(d) = &mut app.mode
+                && d.card == card
+            {
+                d.sessions = sessions;
+                d.session = d.session.min(d.sessions.len().saturating_sub(1));
+            }
             return Vec::new();
         }
         // Typed into a text field as one line, so a line break never confirms; elsewhere nothing.
@@ -924,79 +935,83 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             })
             .into_iter()
             .collect(),
-        // Within the focused section, when it is expanded.
-        (Mode::Detail(_), Some(a @ (Action::Up | Action::Down))) => {
-            let down = a == Action::Down;
+        // Inside the selected section's box: one row, or `SCROLL_STEP` rows for a page.
+        (
+            Mode::Detail(_),
+            Some(a @ (Action::Up | Action::Down | Action::ScrollUp | Action::ScrollDown)),
+        ) => {
             if let Mode::Detail(d) = &mut app.mode
                 && let Some(card) = app.board.card(d.card)
-                && d.expanded(d.focus)
             {
+                let down = matches!(a, Action::Down | Action::ScrollDown);
+                let by = match a {
+                    Action::Up | Action::Down => 1,
+                    _ => usize::from(SCROLL_STEP),
+                };
                 let step = |at: usize, last: usize| match down {
-                    true => (at + 1).min(last),
-                    false => at.saturating_sub(1),
+                    true => (at + by).min(last),
+                    false => at.saturating_sub(by),
                 };
                 match d.focus {
-                    Section::Body => {
-                        let last = body_lines(&card.body).len().saturating_sub(1);
-                        let at = step(usize::from(d.body), last);
-                        d.body = u16::try_from(at).unwrap_or(u16::MAX);
-                    }
                     Section::Todo => {
                         d.todo = step(d.todo, todos(&card.body).len().saturating_sub(1))
+                    }
+                    Section::Sessions => {
+                        d.session = step(d.session, d.sessions.len().saturating_sub(1))
                     }
                     // Newest first: down is the older note.
                     Section::Timeline => {
                         let last = card.notes.len().saturating_sub(2);
                         d.note = match down {
-                            true => d.note.saturating_sub(1),
-                            false => (d.note + 1).min(last),
+                            true => d.note.saturating_sub(by),
+                            false => (d.note + by).min(last),
                         };
                     }
-                }
-            }
-            follow(app);
-            Vec::new()
-        }
-        (Mode::Detail(d), Some(a @ (Action::ScrollDown | Action::ScrollUp))) => {
-            let rows = super::view_detail::lines(app, d, 0).len();
-            let last = u16::try_from(rows.saturating_sub(1)).unwrap_or(u16::MAX);
-            if let Mode::Detail(d) = &mut app.mode {
-                d.scroll = match a {
-                    Action::ScrollDown => d.scroll.saturating_add(SCROLL_STEP).min(last),
-                    _ => d.scroll.saturating_sub(SCROLL_STEP),
-                };
-            }
-            Vec::new()
-        }
-        (Mode::Detail(_), Some(a @ (Action::NextSection | Action::Collapse))) => {
-            if let Mode::Detail(d) = &mut app.mode {
-                let focus = d.focus;
-                match a {
-                    Action::NextSection => {
-                        d.focus = match focus {
-                            Section::Body => Section::Todo,
-                            Section::Todo => Section::Timeline,
-                            Section::Timeline => Section::Body,
-                        }
+                    Section::Part(i) => {
+                        let parts = body_parts(&card.body, &card.history);
+                        let rows = parts.get(i).map_or(0, |p| p.text.lines().count());
+                        let at = step(usize::from(d.scroll), rows.saturating_sub(1));
+                        d.scroll = u16::try_from(at).unwrap_or(u16::MAX);
                     }
-                    _ if d.expanded(focus) => d.collapsed.push(focus),
-                    _ => d.collapsed.retain(|&s| s != focus),
                 }
             }
-            follow(app);
             Vec::new()
         }
-        // Only on the cursor's item of the expanded todo list.
+        // The next or previous sidebar row, wrapping.
+        (Mode::Detail(_), Some(a @ (Action::NextSection | Action::PrevSection))) => {
+            if let Mode::Detail(d) = &mut app.mode
+                && let Some(card) = app.board.card(d.card)
+            {
+                let rows = sections(card);
+                let at = rows.iter().position(|&s| s == d.focus).unwrap_or(0);
+                let to = match a {
+                    Action::NextSection => (at + 1) % rows.len(),
+                    _ => (at + rows.len() - 1) % rows.len(),
+                };
+                d.focus = rows[to];
+                d.scroll = 0;
+            }
+            Vec::new()
+        }
+        // Only on the cursor's item of the selected todo list.
         (Mode::Detail(d), Some(Action::Toggle)) => {
             let card = app.board.card(d.card);
             let item = card.and_then(|c| todos(&c.body).into_iter().nth(d.todo));
             match item {
-                Some(t) if d.focus == Section::Todo && d.expanded(Section::Todo) => {
+                Some(t) if d.focus == Section::Todo => {
                     vec![Effect::Toggle(d.card, d.todo, t.text)]
                 }
                 _ => Vec::new(),
             }
         }
+        // Only on the selected session.
+        (Mode::Detail(d), Some(Action::Open)) => match d.sessions.get(d.session) {
+            Some(s) if d.focus == Section::Sessions => {
+                app.status = Some("jumping...".into());
+                vec![Effect::ResumePlace(d.card, s.place.clone())]
+            }
+            _ => Vec::new(),
+        },
         (Mode::Detail(d), Some(Action::Add)) => {
             app.mode = Mode::TodoInput {
                 card: d.card,
@@ -1075,6 +1090,15 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
         }
         // Board targets the jump note, Detail the note shown, each against the card's linked
         // session; no card, no resume.
+        // The selected session in the Sessions box.
+        (Mode::Detail(d), Some(Action::Resume))
+            if d.focus == Section::Sessions && !d.sessions.is_empty() =>
+        {
+            let s = &d.sessions[d.session.min(d.sessions.len() - 1)];
+            let effect = Effect::ResumePlace(d.card, s.place.clone());
+            app.status = Some("jumping...".into());
+            vec![effect]
+        }
         (Mode::Board | Mode::Detail(_), Some(Action::Resume)) => {
             let target = match &app.mode {
                 Mode::Detail(d) => app.board.card(d.card).map(|c| (c.id, d.pick(c))),
@@ -1336,16 +1360,6 @@ pub fn resume_message(outcome: &Outcome) -> Option<String> {
         lines.push(config.display().to_string());
     }
     Some(lines.join("\n"))
-}
-
-/// Scrolls card detail so its cursor shows.
-fn follow(app: &mut App) {
-    if let Mode::Detail(d) = &app.mode {
-        let scroll = super::view_detail::follow(app, d);
-        if let Mode::Detail(d) = &mut app.mode {
-            d.scroll = scroll;
-        }
-    }
 }
 
 /// The `http://` and `https://` URLs of the card's title, body and notes, in file order, each

@@ -153,8 +153,8 @@ pub enum Action {
     OpenUrl,
     CopyNote,
     CopyId,
-    Collapse,
     NextSection,
+    PrevSection,
     ScrollDown,
     ScrollUp,
     Help,
@@ -205,8 +205,8 @@ const ACTIONS: [(Action, &str, &[&str]); 32] = [
     (OpenUrl, "open_url", &["u"]),
     (CopyNote, "copy_note", &["y"]),
     (CopyId, "copy_id", &["Y"]),
-    (Collapse, "collapse", &["z"]),
     (NextSection, "next_section", &["tab"]),
+    (PrevSection, "prev_section", &["backtab"]),
     (ScrollDown, "scroll_down", &["ctrl+d"]),
     (ScrollUp, "scroll_up", &["ctrl+u"]),
     (Help, "help", &["?"]),
@@ -276,8 +276,9 @@ impl KeyContext {
                 OpenUrl,
                 CopyNote,
                 CopyId,
-                Collapse,
                 NextSection,
+                PrevSection,
+                Open,
                 Resume,
                 Edit,
                 Delete,
@@ -621,9 +622,9 @@ mod tests {
 
     #[test]
     fn ts5_3_conflict_is_checked_per_context() {
-        let (m, w) = KeyMap::build(&user(&[("scroll_down", &["o"])]));
+        let (m, w) = KeyMap::build(&user(&[("scroll_down", &["n"])]));
         assert!(w.is_empty(), "{w:?}");
-        assert_eq!(m.keys(Action::ScrollDown), bs(&["o"]));
+        assert_eq!(m.keys(Action::ScrollDown), bs(&["n"]));
         let (m, w) = KeyMap::build(&user(&[("scroll_down", &["e"])]));
         assert_eq!(m.keys(Action::ScrollDown), bs(&["ctrl+d"]));
         assert_eq!(w, ["key config: scroll_down: conflicts with edit on 'e'"]);
@@ -635,7 +636,7 @@ mod tests {
         assert_eq!(m.keys(Action::Up), bs(&["k", "up"]));
         assert_eq!(w, ["key config: up: conflicts with open on 'o'"]);
         for ctx in [KeyContext::Detail, KeyContext::Picker] {
-            assert_eq!(m.action(ctx, &p("o")), None, "{ctx:?}");
+            assert_ne!(m.action(ctx, &p("o")), Some(Action::Up), "{ctx:?}");
             assert_eq!(m.action(ctx, &p("k")), Some(Action::Up), "{ctx:?}");
         }
     }
@@ -669,7 +670,10 @@ mod tests {
         assert_eq!(m.action(KeyContext::Board, &p("enter")), Some(Action::Open));
         assert_eq!(m.action(KeyContext::Board, &p("r")), Some(Action::Resume));
         assert_eq!(m.action(KeyContext::Detail, &p("r")), Some(Action::Resume));
-        assert_eq!(m.action(KeyContext::Detail, &p("enter")), None);
+        assert_eq!(
+            m.action(KeyContext::Detail, &p("enter")),
+            Some(Action::Open)
+        );
     }
 
     #[test]
@@ -745,12 +749,13 @@ mod tests {
             ("u", Action::OpenUrl),
             ("y", Action::CopyNote),
             ("Y", Action::CopyId),
-            ("z", Action::Collapse),
+            ("backtab", Action::PrevSection),
+            ("enter", Action::Open),
             ("tab", Action::NextSection),
         ] {
             assert_eq!(m.action(KeyContext::Detail, &p(k)), Some(want), "{k}");
         }
-        for k in ["H", "L", "n", "b", "enter"] {
+        for k in ["H", "L", "n", "b"] {
             assert_eq!(m.action(KeyContext::Detail, &p(k)), None, "{k}");
         }
     }

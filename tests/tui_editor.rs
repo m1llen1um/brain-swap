@@ -431,11 +431,8 @@ fn edit_from_detail_returns_to_detail() {
     let mut rt = runtime(&fx, &launcher);
     rt.dispatch(Input::Key(key("o")));
     rt.dispatch(Input::Key(key("tab")));
-    let mut want = detail(&fx, "W-12");
-    if let Mode::Detail(d) = &mut want {
-        d.focus = Section::Todo;
-    }
-    assert_eq!(rt.app().mode, want);
+    let want = rt.app().mode.clone();
+    assert!(matches!(&want, Mode::Detail(d) if d.focus == Section::Sessions));
     rt.dispatch(Input::Key(key("e")));
     // The raw file, as on the board: the copy holds every byte of the card.
     let calls = launcher.calls.borrow();

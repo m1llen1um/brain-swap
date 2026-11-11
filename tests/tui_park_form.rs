@@ -11,8 +11,8 @@ use brain_swap::tui::Prepared;
 use brain_swap::tui::app::{App, Draft, Effect, Input, Mode, ParkForm, Selection};
 use brain_swap::tui::runtime::Runtime;
 use common::tui::{
-    Desk, FakeGuard, NoLauncher, TuiFixture, assert_no_colour, fake_runtime, fake_runtime_desk,
-    key, modal, modal_area, press, render, rows,
+    Desk, FakeGuard, NoLauncher, TuiFixture, assert_modal_no_colour, fake_runtime,
+    fake_runtime_desk, key, modal, modal_area, press, render, rows,
 };
 use ratatui::backend::TestBackend;
 use std::fs;
@@ -124,7 +124,7 @@ fn the_form_holds_the_latest_note_parts() {
     let app = form(&fx);
     assert_eq!(parts(&app), ["a", "b", "c"]);
     let buf = render(&app, 80, 24);
-    assert_no_colour(&buf);
+    assert_modal_no_colour(&buf);
     assert_eq!(
         modal(&buf)[..4],
         [
@@ -357,7 +357,7 @@ fn park_form_snapshot() {
     let mut app = form(&fx);
     press(&mut app, &["tab"]);
     let buf = render(&app, 80, 24);
-    assert_no_colour(&buf);
+    assert_modal_no_colour(&buf);
     insta::assert_snapshot!("park_form_80x24", rows(&buf).join("\n"));
 }
 

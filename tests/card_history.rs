@@ -144,7 +144,9 @@ fn body_ends_at_history_and_notes_ignore_it() {
     };
     let (a, b) = (card(with), card(&without));
     assert_eq!(a.body, "\nbody\n\n");
-    assert_eq!(a, b);
+    assert_eq!(a.history, "- 2026-10-27T10:00:00+03:00 created in Todo");
+    assert_eq!(b.history, "");
+    assert_eq!((a.body, a.notes), (b.body, b.notes));
 }
 
 #[test]

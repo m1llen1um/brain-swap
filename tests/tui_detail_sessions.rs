@@ -115,12 +115,22 @@ fn keys(rt: &mut Runtime<TestBackend>, keys: &[&str]) {
     }
 }
 
-/// The `note n/N` rows of the drawn frame.
-fn note_rows(rt: &mut Runtime<TestBackend>) -> Vec<String> {
+/// The drawn frame's rows.
+fn frame(rt: &mut Runtime<TestBackend>) -> Vec<String> {
     rt.draw().unwrap();
-    let rows = rows(rt.terminal.backend().buffer());
-    rows.into_iter()
-        .filter(|r| r.contains("note ") && r.contains("/3, "))
+    rows(rt.terminal.backend().buffer())
+}
+
+/// The `note n/N` rows of the drawn frame, from the box border on.
+fn note_rows(rt: &mut Runtime<TestBackend>) -> Vec<String> {
+    frame(rt)
+        .into_iter()
+        .filter_map(|r| {
+            let at = r.find("note ")?;
+            r[at..]
+                .contains("/3, ")
+                .then(|| r[at..].trim_end_matches(['│', ' ']).to_string())
+        })
         .collect()
 }
 
@@ -130,12 +140,17 @@ fn each_note_with_a_session_shows_live_or_dead() {
     let (runner, calls) = shared(probe());
     let mut rt = runtime(&fx, &in_herdr(&fx), runner);
     keys(&mut rt, &["o"]);
+    let top = frame(&mut rt)[1].clone();
+    assert!(
+        top.contains("╭ Latest note  3/3 · 1 h ago · live "),
+        "{top}"
+    );
+    keys(&mut rt, &["tab", "tab"]);
     assert_eq!(
         note_rows(&mut rt),
         [
-            " note 3/3, 2026-10-08T10:00:00+03:00, 1 h ago, live",
-            " note 2/3, 2026-10-08T09:30:00+03:00, 2 h ago",
-            " note 1/3, 2026-10-08T09:00:00+03:00, 2 h ago, dead",
+            "note 2/3, 2026-10-08T09:30:00+03:00, 2 h ago",
+            "note 1/3, 2026-10-08T09:00:00+03:00, 2 h ago, dead",
         ]
     );
     let calls: Vec<String> = calls.borrow().iter().map(|c| c.0.clone()).collect();
@@ -147,7 +162,7 @@ fn one_probe_per_opening_of_detail() {
     let fx = fixture();
     let (runner, calls) = shared(probe());
     let mut rt = runtime(&fx, &in_herdr(&fx), runner);
-    keys(&mut rt, &["o", "tab", "j", "z", "?", "x", "ctrl+d"]);
+    keys(&mut rt, &["o", "tab", "j", "?", "x", "ctrl+d"]);
     assert_eq!(calls.borrow().len(), 3);
     keys(&mut rt, &["q", "enter"]);
     assert_eq!(calls.borrow().len(), 6);

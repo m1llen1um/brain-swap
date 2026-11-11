@@ -127,12 +127,7 @@ fn detail_r_targets_the_selected_timeline_note_when_the_timeline_has_focus() {
         press(&mut app, &["r"]),
         [Effect::Resume(id(12), Pick::Note(0))]
     );
-    press(&mut app, &["z"]);
-    assert_eq!(
-        press(&mut app, &["r"]),
-        [Effect::Resume(id(12), Pick::Latest(Some(1)))]
-    );
-    press(&mut app, &["z", "tab"]);
+    press(&mut app, &["tab"]);
     assert_eq!(
         press(&mut app, &["r"]),
         [Effect::Resume(id(12), Pick::Latest(Some(1)))]

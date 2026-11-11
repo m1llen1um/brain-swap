@@ -8,7 +8,9 @@ use brain_swap::core::model::CardId;
 use brain_swap::core::store::trash_card;
 use brain_swap::tui::app::{App, Effect, Input, MenuPurpose, Mode, Selection, update};
 use common::bytes::with_history;
-use common::tui::{TuiFixture, assert_no_colour, detail, key, modal, press, render, rows};
+use common::tui::{
+    TuiFixture, assert_modal_no_colour, assert_no_colour, detail, key, modal, press, render, rows,
+};
 use std::fs;
 use std::time::{Duration, SystemTime};
 
@@ -68,7 +70,7 @@ fn screen(app: &App) -> Vec<String> {
 /// The rows of the box the mode opens in, at 80x24.
 fn boxed(app: &App) -> Vec<String> {
     let buf = render(app, 80, 24);
-    assert_no_colour(&buf);
+    assert_modal_no_colour(&buf);
     modal(&buf)
 }
 

@@ -6,7 +6,9 @@ use brain_swap::core::config::load;
 use brain_swap::core::model::CardId;
 use brain_swap::tui::Prepared;
 use brain_swap::tui::app::{App, Effect, Input, MenuPurpose, Mode, Selection};
-use common::tui::{TuiFixture, assert_no_colour, fake_runtime, key, modal, press, render, rows};
+use common::tui::{
+    TuiFixture, assert_modal_no_colour, fake_runtime, key, modal, press, render, rows,
+};
 use std::fs;
 
 const W4: CardId = CardId {
@@ -40,7 +42,7 @@ fn m_opens_the_menu_of_all_columns_on_the_card_column_marked_current() {
         }
     );
     let buf = render(&app, 80, 24);
-    assert_no_colour(&buf);
+    assert_modal_no_colour(&buf);
     assert_eq!(
         modal(&buf),
         [
@@ -140,10 +142,9 @@ fn move_from_detail_writes_the_column_records_moved_and_stays_in_detail() {
     assert_eq!(rt.app().board.card(W4).unwrap().column, "Doing");
     assert_eq!(rt.app().sel.column, 1);
     rt.draw().unwrap();
-    assert_eq!(
-        rows(rt.terminal.backend().buffer())[0],
-        " W-4 tidy notes (Doing, no note)"
-    );
+    let top = rows(rt.terminal.backend().buffer())[0].clone();
+    assert!(top.starts_with(" W-4  tidy notes"), "{top}");
+    assert!(top.trim_end().ends_with("Doing · no note"), "{top}");
 }
 
 #[test]

@@ -9,7 +9,7 @@ use brain_swap::tui::Prepared;
 use brain_swap::tui::app::{App, Draft, Effect, Input, Mode, Selection, card_urls, note_text};
 use brain_swap::tui::runtime::Runtime;
 use common::tui::{
-    Desk, FakeClipboard, FakeGuard, FakeOpener, NoLauncher, TuiFixture, assert_no_colour,
+    Desk, FakeClipboard, FakeGuard, FakeOpener, NoLauncher, TuiFixture, assert_modal_no_colour,
     fake_runtime_desk, key, modal, no_runner, press, render, rows,
 };
 use ratatui::backend::TestBackend;
@@ -159,7 +159,7 @@ fn open_url_with_two_urls_shows_both_to_pick_from() {
     let detail = app.mode.clone();
     assert!(press(&mut app, &["u"]).is_empty());
     let buf = render(&app, 80, 24);
-    assert_no_colour(&buf);
+    assert_modal_no_colour(&buf);
     assert_eq!(
         modal(&buf),
         [

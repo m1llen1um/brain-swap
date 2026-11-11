@@ -32,7 +32,11 @@ pub fn parse(id: CardId, path: &Path, bytes: &[u8], default_column: &str, tz: &T
             .filter(|v| !v.is_empty())
     };
     let Layout {
-        title, body, rest, ..
+        title,
+        body,
+        history,
+        rest,
+        ..
     } = layout(&text);
     let card = Card {
         id,
@@ -42,6 +46,7 @@ pub fn parse(id: CardId, path: &Path, bytes: &[u8], default_column: &str, tz: &T
         template: key("template").map(String::from),
         created: key("created").and_then(|s| parse_stamp(s, tz)),
         body: text[body].to_string() + rest.map_or("", |r| &text[r]),
+        history: history.map_or("", |r| text[r].trim()).to_string(),
         notes: note_blocks(&text)
             .into_iter()
             .map(|r| note(&text[r], tz))
@@ -248,6 +253,55 @@ pub struct Todo {
     pub done: bool,
     /// The text after the box.
     pub text: String,
+}
+
+/// A part of a card body that card detail lists: a `##` section with text, or the text above
+/// the first `##` heading.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BodyPart {
+    /// The heading without `## `; `Body` for the text above the first heading.
+    pub name: String,
+    pub text: String,
+}
+
+/// The parts of a card body with text, in file order, then `## History` when it has lines;
+/// `## Todo` is left out, its items being the todo list. A `## ` line in a code fence is text.
+pub fn body_parts(body: &str, history: &str) -> Vec<BodyPart> {
+    let mut parts: Vec<(String, Vec<&str>)> = vec![("Body".to_string(), Vec::new())];
+    let mut fence = None;
+    for line in body.lines() {
+        let item = line.trim_start_matches([' ', '\t']);
+        let heading = match fence {
+            Some(f) => {
+                if item.starts_with(f) {
+                    fence = None;
+                }
+                None
+            }
+            None => {
+                fence = ["```", "~~~"].into_iter().find(|f| item.starts_with(f));
+                line.strip_prefix("## ").filter(|_| fence.is_none())
+            }
+        };
+        match heading {
+            Some(name) => parts.push((name.trim().to_string(), Vec::new())),
+            None => parts.last_mut().expect("never empty").1.push(line),
+        }
+    }
+    let history = ("History".to_string(), history.lines().collect());
+    parts
+        .into_iter()
+        .chain([history])
+        .filter(|(name, _)| name != "Todo")
+        .filter_map(|(name, lines)| {
+            let text = lines.join("\n");
+            let text = text.trim_start_matches(['\r', '\n']).trim_end();
+            (!text.trim().is_empty()).then(|| BodyPart {
+                name,
+                text: text.to_string(),
+            })
+        })
+        .collect()
 }
 
 /// The todo items of `body`, in order, with ranges into it.

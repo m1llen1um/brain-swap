@@ -120,25 +120,26 @@ fn detail_cheatsheet_lists_detail_actions_not_board_ones() {
     assert_eq!(
         rows[1..],
         [
-            " k, up    up in section               up",
-            " j, down  down in section             down",
-            " r        jump to or resume session   resume",
-            " e        edit card in editor         edit",
-            " d        delete card                 delete",
-            " a        add todo item               add",
-            " m        move card to column         move",
-            " space    toggle todo item            toggle",
-            " p        park a note                 park",
-            " P        promote note to latest      promote",
-            " u        open URL                    open_url",
-            " y        copy note                   copy_note",
-            " Y        copy card ID                copy_id",
-            " z        collapse or expand section  collapse",
-            " tab      next section                next_section",
-            " ctrl+d   scroll down                 scroll_down",
-            " ctrl+u   scroll up                   scroll_up",
-            " ?        this help                   help",
-            " q, esc   back to board               quit",
+            " k, up     up in section               up",
+            " j, down   down in section             down",
+            " o, enter  go to the selected session  open",
+            " r         jump to or resume session   resume",
+            " e         edit card in editor         edit",
+            " d         delete card                 delete",
+            " a         add todo item               add",
+            " m         move card to column         move",
+            " space     toggle todo item            toggle",
+            " p         park a note                 park",
+            " P         promote note to latest      promote",
+            " u         open URL                    open_url",
+            " y         copy note                   copy_note",
+            " Y         copy card ID                copy_id",
+            " tab       next section                next_section",
+            " backtab   previous section            prev_section",
+            " ctrl+d    scroll down                 scroll_down",
+            " ctrl+u    scroll up                   scroll_up",
+            " ?         this help                   help",
+            " q, esc    back to board               quit",
         ]
     );
     for name in [
@@ -148,7 +149,6 @@ fn detail_cheatsheet_lists_detail_actions_not_board_ones() {
         "switch_board",
         "left",
         "right",
-        "open",
     ] {
         let tail = format!("  {name}");
         assert!(!rows.iter().any(|r| r.ends_with(&tail)), "{name}");
@@ -279,7 +279,7 @@ fn hint_row_shows_the_most_used_keys_first_with_help_at_the_right() {
             views()[1].clone(),
             120,
             40,
-            " r resume  p park  tab section  space toggle  a add  e edit  m move  d delete  q back  k up  j down  P promote   ? help",
+            " r resume  p park  tab section  space toggle  a add  e edit  m move  d delete  q back  k up  j down  o open      ? help",
         ),
         (
             Mode::Trash { sel: 0 },
@@ -315,7 +315,10 @@ fn detail_cheatsheet_at_80x24_keeps_every_key_and_cuts_the_warnings() {
     assert_eq!(rows.len(), 21);
     assert_eq!(
         rows[19..],
-        [" q, esc   back to board               quit", ""]
+        [
+            " ?         this help                   help",
+            " q, esc    back to board               quit"
+        ]
     );
 }
 

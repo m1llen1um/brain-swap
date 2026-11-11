@@ -7,10 +7,9 @@ use brain_swap::core::model::CardId;
 use brain_swap::tui::Prepared;
 use brain_swap::tui::app::{App, Effect, Input, Mode, Selection};
 use brain_swap::tui::runtime::Runtime;
-use common::tui::{
-    TuiFixture, assert_no_colour, fake_runtime, key, modal, modal_area, press, render, rows,
-};
+use common::tui::{TuiFixture, fake_runtime, key, modal, modal_area, press, render, rows};
 use ratatui::backend::TestBackend;
+use ratatui::style::Modifier;
 use std::fs;
 
 const W4: CardId = CardId {
@@ -73,38 +72,33 @@ fn edited(text: &str) -> String {
 }
 
 #[test]
-fn todo_list_shows_each_item_with_a_cursor_when_focused() {
+fn todo_list_shows_each_item_with_a_cursor_on_the_selected_one() {
     let fx = fixture(PLAN);
     let mut app = detail(&fx);
-    let todo_rows = |app: &App| {
-        let rows = rows(&render(app, 80, 24));
-        let at = rows.iter().position(|r| r.contains("- todo ")).unwrap();
-        rows[at..at + 3].to_vec()
+    let selected = |app: &App| {
+        let buf = render(app, 80, 24);
+        let rows = rows(&buf);
+        let at = rows.iter().position(|r| r.contains("╭ Todo 1/2")).unwrap() + 1;
+        let x = 22;
+        let on = |y: usize| {
+            let y = u16::try_from(y).unwrap();
+            buf[(x, y)].modifier.contains(Modifier::REVERSED)
+        };
+        assert!(rows[at].contains("[ ] write spec"), "{rows:#?}");
+        assert!(rows[at + 1].contains("[x] ask the owner"), "{rows:#?}");
+        (on(at), on(at + 1))
     };
-    assert_eq!(
-        todo_rows(&app)[1..],
-        [" - [ ] write spec", " - [x] ask the owner"]
-    );
-    press(&mut app, &["tab"]);
-    assert_eq!(
-        todo_rows(&app)[1..],
-        [">- [ ] write spec", " - [x] ask the owner"]
-    );
+    assert_eq!(selected(&app), (true, false));
     press(&mut app, &["j", "j"]);
-    assert_eq!(
-        todo_rows(&app)[1..],
-        [" - [ ] write spec", ">- [x] ask the owner"]
-    );
+    assert_eq!(selected(&app), (false, true));
     press(&mut app, &["k"]);
-    assert!(todo_rows(&app)[1].starts_with('>'));
-    assert_no_colour(&render(&app, 80, 24));
+    assert_eq!(selected(&app), (true, false));
 }
 
 #[test]
 fn space_on_the_todo_cursor_toggles_that_item() {
     let fx = fixture(PLAN);
     let mut app = detail(&fx);
-    press(&mut app, &["tab"]);
     assert_eq!(
         press(&mut app, &["space"]),
         [Effect::Toggle(W4, 0, "write spec".into())]
@@ -117,17 +111,15 @@ fn space_on_the_todo_cursor_toggles_that_item() {
 }
 
 #[test]
-fn space_does_nothing_outside_the_expanded_todo_list() {
+fn space_does_nothing_outside_the_todo_list() {
     let fx = fixture(PLAN);
     let mut app = detail(&fx);
-    assert!(press(&mut app, &["space"]).is_empty());
-    press(&mut app, &["tab", "z"]);
-    assert!(press(&mut app, &["space"]).is_empty());
-    press(&mut app, &["tab"]);
-    assert!(press(&mut app, &["space"]).is_empty());
+    for _ in 0..3 {
+        press(&mut app, &["tab"]);
+        assert!(press(&mut app, &["space"]).is_empty());
+    }
     let empty = TuiFixture::new(Some("detail"));
     let mut app = detail(&empty);
-    press(&mut app, &["tab"]);
     assert!(press(&mut app, &["space"]).is_empty());
 }
 
@@ -135,7 +127,7 @@ fn space_does_nothing_outside_the_expanded_todo_list() {
 fn space_writes_the_ticked_box_and_records_edited() {
     let fx = fixture(PLAN);
     let mut rt = runtime(&fx);
-    keys(&mut rt, &["o", "tab", "space"]);
+    keys(&mut rt, &["o", "space"]);
     assert_eq!(
         file(&fx),
         edited(&PLAN.replacen("- [ ] write spec", "- [x] write spec", 1))
@@ -144,7 +136,7 @@ fn space_writes_the_ticked_box_and_records_edited() {
     rt.draw().unwrap();
     let frame = rows(rt.terminal.backend().buffer());
     assert!(
-        frame.contains(&">- [x] write spec".to_string()),
+        frame.iter().any(|r| r.contains("│ [x] write spec")),
         "{frame:#?}"
     );
 }
@@ -154,7 +146,7 @@ fn space_on_a_ticked_item_unticks_it() {
     let ticked = PLAN.replacen("- [ ] write spec", "- [x] write spec", 1);
     let fx = fixture(&ticked);
     let mut rt = runtime(&fx);
-    keys(&mut rt, &["o", "tab", "space"]);
+    keys(&mut rt, &["o", "space"]);
     assert_eq!(file(&fx), edited(PLAN));
 }
 
@@ -285,7 +277,7 @@ fn esc_in_the_todo_prompt_writes_nothing() {
 fn a_failed_todo_write_shows_why() {
     let fx = fixture(PLAN);
     let mut rt = runtime(&fx);
-    keys(&mut rt, &["o", "tab"]);
+    keys(&mut rt, &["o"]);
     fs::write(
         fx.board_dir.join("W-4.md"),
         PLAN.replacen("write spec", "write the spec", 1),

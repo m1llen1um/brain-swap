@@ -398,8 +398,15 @@ impl<B: Backend> Runtime<B> {
                         return Some(code);
                     }
                 }
-                // One frame first, so detail shows while herdr answers; no herdr call outside it.
+                // The card's sessions, then one frame, so detail shows while herdr answers; no
+                // herdr call outside it.
                 Effect::LoadLive => {
+                    if let Mode::Detail(d) = &self.app.mode
+                        && let Some(card) = self.app.board.card(d.card)
+                    {
+                        let sessions = card_sessions(&self.env, &self.app.board.name, card);
+                        self.dispatch(Input::Sessions(card.id, sessions));
+                    }
                     let _ = self.draw();
                     if self.env.herdr_active() {
                         let live = live_sessions(&Budget::new(&*self.parts.runner, BUDGET));

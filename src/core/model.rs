@@ -56,6 +56,8 @@ pub struct Card {
     pub template: Option<String>,
     pub created: Option<Stamp>,
     pub body: String,
+    /// The text of `## History` without its heading; empty without one.
+    pub history: String,
     pub notes: Vec<Note>,
     pub writable: bool,
     pub mtime: Option<Stamp>,

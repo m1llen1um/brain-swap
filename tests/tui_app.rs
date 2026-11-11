@@ -212,12 +212,12 @@ fn ts5_2_mode_maps_to_key_context() {
         (
             Mode::Detail(Detail {
                 card,
-                focus: Section::Body,
-                collapsed: Vec::new(),
+                focus: Section::Todo,
                 scroll: 0,
-                body: 0,
                 todo: 0,
                 note: 0,
+                session: 0,
+                sessions: Vec::new(),
             }),
             Some(KeyContext::Detail),
         ),
@@ -298,7 +298,10 @@ fn ts5_2_mode_maps_to_key_context() {
 #[test]
 fn ts5_3_backtab_binding_matches_shift_backtab_event() {
     let mut app = work_example();
-    let (keys, warnings) = KeyMap::build(&[("quit".to_string(), vec!["backtab".to_string()])]);
+    let (keys, warnings) = KeyMap::build(&[
+        ("quit".to_string(), vec!["backtab".to_string()]),
+        ("prev_section".to_string(), vec!["ctrl+b".to_string()]),
+    ]);
     assert_eq!(warnings, Vec::<String>::new());
     app.keys = keys;
     let ev = KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT);

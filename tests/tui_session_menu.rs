@@ -275,3 +275,119 @@ fn board_r_with_one_session_acts_on_it_without_a_menu() {
     };
     assert!(text.starts_with("session not running"), "{text}");
 }
+
+// Card detail's Sessions box.
+
+/// `work_example` in card detail of W-12 with `sessions` loaded and LIVE reported live.
+fn detail_with(sessions: Vec<CardSession>) -> App {
+    let fx = TuiFixture::new(Some("work_example"));
+    let mut app = fx.app();
+    app.mode = Mode::Detail(brain_swap::tui::app::Detail::open(
+        fx.board().card(id("W-12")).unwrap(),
+    ));
+    let live = vec![LiveSession {
+        session: LIVE.into(),
+        title: Some("billing work".into()),
+    }];
+    update(&mut app, Input::Live(Some(live)));
+    update(&mut app, Input::Sessions(id("W-12"), sessions));
+    app
+}
+
+#[test]
+fn the_sessions_box_lists_the_rows_without_numbers() {
+    let mut app = detail_with(three());
+    press(&mut app, &["tab"]);
+    let rows = brain_swap::tui::app::Section::Sessions;
+    assert!(matches!(&app.mode, Mode::Detail(d) if d.focus == rows));
+    let screen = common::tui::rows(&render(&app, 120, 40));
+    assert!(
+        screen.iter().any(|r| r.contains("╭ Sessions 3")),
+        "{screen:#?}"
+    );
+    assert!(
+        screen
+            .iter()
+            .any(|r| r.contains("│ >● billing work  live  pane w4V:p9  parked 39 min ago")),
+        "{screen:#?}"
+    );
+    assert!(
+        screen.iter().any(|r| r.contains("│    Next: open the MR")),
+        "{screen:#?}"
+    );
+    assert!(
+        screen.iter().any(|r| r.contains("│  ○ invoice v13  dead")),
+        "{screen:#?}"
+    );
+}
+
+#[test]
+fn enter_or_r_on_a_selected_session_goes_to_it() {
+    let mut app = detail_with(three());
+    press(&mut app, &["tab", "j"]);
+    let dead = three()[1].place.clone();
+    assert_eq!(
+        press(&mut app, &["enter"]),
+        [Effect::ResumePlace(id("W-12"), dead.clone())]
+    );
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::ResumePlace(id("W-12"), dead)]
+    );
+    press(&mut app, &["k"]);
+    let live = three()[0].place.clone();
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::ResumePlace(id("W-12"), live)]
+    );
+}
+
+#[test]
+fn an_empty_sessions_box_leaves_r_to_the_card_and_enter_to_nothing() {
+    let mut app = detail_with(Vec::new());
+    press(&mut app, &["tab"]);
+    assert!(press(&mut app, &["enter"]).is_empty());
+    assert!(matches!(
+        press(&mut app, &["r"])[..],
+        [Effect::Resume(_, brain_swap::tui::app::Pick::Latest(_))]
+    ));
+}
+
+#[test]
+fn opening_detail_loads_the_card_sessions() {
+    let fx = w15(&[DEAD, LIVE]);
+    let mut rt = runtime(&fx, &in_herdr(&fx));
+    assert_eq!(rt.dispatch(Input::Key(key("o"))), None);
+    let Mode::Detail(d) = &rt.app().mode else {
+        panic!("{:?}", rt.app().mode);
+    };
+    let ids: Vec<&str> = d.sessions.iter().map(|s| s.session.as_str()).collect();
+    assert_eq!(ids, [LIVE, DEAD]);
+}
+
+#[test]
+fn detail_r_with_todo_selected_and_two_sessions_opens_the_menu() {
+    let fx = w15(&[DEAD, LIVE]);
+    let mut rt = runtime(&fx, &in_herdr(&fx));
+    assert_eq!(rt.dispatch(Input::Key(key("o"))), None);
+    assert_eq!(rt.dispatch(Input::Key(key("r"))), None);
+    assert!(
+        matches!(rt.app().mode, Mode::SessionMenu { .. }),
+        "{:?}",
+        rt.app().mode
+    );
+}
+
+#[test]
+fn detail_r_on_an_older_note_acts_on_it_without_a_menu() {
+    let fx = w15(&[DEAD, LIVE]);
+    let mut rt = runtime(&fx, &in_herdr(&fx));
+    for k in ["o", "tab", "tab", "r"] {
+        assert_eq!(rt.dispatch(Input::Key(key(k))), None);
+    }
+    assert!(
+        !matches!(rt.app().mode, Mode::SessionMenu { .. }),
+        "{:?}",
+        rt.app().mode
+    );
+}
