@@ -160,7 +160,11 @@ The column is matched as for `move`, ignoring case. Only `restore` finds a card 
 
 ## The board
 
-Run `brain-swap` with no arguments. Default keys:
+Run `brain-swap` with no arguments. The top row names the board, its folder and how many cards it holds. Each column is a box titled with its name and card count; the focused one is bright. A card takes two rows: its ID and title, then the age of its latest note and its Next line (or `no note`). On a screen of 30 rows or more a blank row follows each card. Below the columns, a cyan box shows the selected card's latest note with its folder and pane; it is hidden under 20 rows.
+
+`v` shows the preview pane on the right instead: the selected card's title, ID, column and template, its latest note, its todo items and its sessions, as card detail's Sessions box lists them. It follows the selection. While it shows, the bottom note box is gone. Under 100 columns the pane does not fit and the board keeps the bottom note box. brain-swap remembers whether the preview was on and starts that way next time. Inside herdr it asks once, when the pane appears, which sessions are live.
+
+Default keys:
 
 | Key | Board | Card detail |
 |-----|-------|-------------|
@@ -174,6 +178,7 @@ Run `brain-swap` with no arguments. Default keys:
 | `t` | open the trash | |
 | `c` | edit the board's columns | |
 | `b` | switch board | |
+| `v` | show or hide the preview pane | |
 | `tab` `shift+tab` | | select the next or previous section |
 | `m` | | move the card to a column |
 | `space` | | tick or untick the selected todo item |

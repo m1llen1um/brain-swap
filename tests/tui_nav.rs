@@ -136,10 +136,10 @@ fn ts7_3_visible_columns_centre_on_focus() {
 fn ts7_3_narrow_columns_scroll_around_focused() {
     let app = fixture("six_columns", sel(3, "S-4"));
     let row = &rows(&render(&app, 80, 24))[1];
-    for h in ["C (1)", "> D (1)", "E (1)"] {
+    for h in ["╭ C 1 ", "╭ D 1 ", "╭ E 1 "] {
         assert!(row.contains(h), "{h} in {row}");
     }
-    for h in ["A (", "B (", "F ("] {
+    for h in ["╭ A ", "╭ B ", "╭ F "] {
         assert!(!row.contains(h), "{h} in {row}");
     }
 }

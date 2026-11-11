@@ -221,11 +221,47 @@ impl<B: Backend> Runtime<B> {
         if let Ok(size) = self.terminal.size() {
             self.app.size = (size.width, size.height);
         }
+        self.sync_preview();
         let app = &self.app;
         self.terminal
             .draw(|f| view_frame::draw(f, app))
             .map(|_| ())
             .map_err(|e| io::Error::other(e.to_string()))
+    }
+
+    /// With the preview on, loads the sessions of the selected card when the selection moved
+    /// to another card.
+    fn sync_preview(&mut self) {
+        let Some(card) = self.app.sel.card.filter(|_| self.app.preview) else {
+            return;
+        };
+        if self
+            .app
+            .board_sessions
+            .as_ref()
+            .is_some_and(|(id, _)| *id == card)
+        {
+            return;
+        }
+        if let Some(c) = self.app.board.card(card) {
+            let sessions = card_sessions(&self.env, &self.app.board.name, c);
+            self.app.board_sessions = Some((card, sessions));
+        }
+    }
+
+    /// Asks herdr once which sessions are live, inside herdr only.
+    fn load_live(&mut self) {
+        if self.env.herdr_active() {
+            let live = live_sessions(&Budget::new(&*self.parts.runner, BUDGET));
+            self.dispatch(Input::Live(live));
+        }
+    }
+
+    /// What the TUI does once before its first frame: with the preview on, the live probe.
+    pub fn start(&mut self) {
+        if self.app.preview {
+            self.load_live();
+        }
     }
 
     /// Runs `update`, then its effects in order; the exit code once quitting.
@@ -408,10 +444,11 @@ impl<B: Backend> Runtime<B> {
                         self.dispatch(Input::Sessions(card.id, sessions));
                     }
                     let _ = self.draw();
-                    if self.env.herdr_active() {
-                        let live = live_sessions(&Budget::new(&*self.parts.runner, BUDGET));
-                        self.dispatch(Input::Live(live));
-                    }
+                    self.load_live();
+                }
+                // A failed write only loses the choice for the next start.
+                Effect::SavePreview(on) => {
+                    let _ = write_preview(&self.env, on);
                 }
                 Effect::Toggle(id, index, text) => {
                     let b = &self.app.board;
@@ -545,6 +582,7 @@ impl<B: Backend> Runtime<B> {
 
     fn lp(&mut self) -> io::Result<i32> {
         self.parts.guard.enter()?;
+        self.start();
         loop {
             self.draw()?;
             if let Some(input) = self.parts.events.poll(Duration::from_millis(250))?
@@ -560,4 +598,29 @@ impl<B: Backend> Runtime<B> {
             }
         }
     }
+}
+
+/// `tui.toml` in the state folder: what the TUI remembers between starts.
+fn tui_state(env: &Env) -> std::path::PathBuf {
+    env.state_dir().join("tui.toml")
+}
+
+/// Whether the board showed the preview when last left; false for a missing or unreadable file.
+pub fn read_preview(env: &Env) -> bool {
+    let Ok(text) = fs::read_to_string(tui_state(env)) else {
+        return false;
+    };
+    let table: Option<toml::Table> = toml::from_str(&text).ok();
+    table
+        .and_then(|t| t.get("preview").and_then(toml::Value::as_bool))
+        .unwrap_or(false)
+}
+
+/// Saves whether the board shows the preview.
+pub fn write_preview(env: &Env, on: bool) -> io::Result<()> {
+    let path = tui_state(env);
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(path, format!("preview = {on}\n"))
 }

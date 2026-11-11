@@ -2,42 +2,42 @@
 source: tests/tui_pick.rs
 expression: "rows(&buf).join(\"\\n\")"
 ---
- work  ~/.local/share/brain-swap/work
- > Todo (1)                             Doing (1)                              Done (1)
- W-11 invoice PDF shows the wrong VAT   W-12 migrate invoices to v13           W-9 bump rust-version to 1.89
-   no note                                39 min  open the MR, ask the DBA fo    1 d  nothing left
-
-
-
-
-
-
-
-
-
-
-
-
-                                         ┌───────────────────────────────────┐
-                                         │ new card in Todo: pick a template │
-                                         │>f  Feature                        │
-                                         │ b  Bug                            │
-                                         │ r  Research                       │
-                                         │ c  Chore                          │
-                                         └───────────────────────────────────┘
-
-
-
-
-
-
-
-
-
-
- ----------------------------------------------------------------------------------------------------------------------
- W-11 no note yet
-
-
-
- o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  k up  j down  h left  l right   ? help
+ work   ~/.local/share/brain-swap/work                                                                          3 cards
+╭ Todo 1 ─────────────────────────────╮ ╭ Doing 1 ─────────────────────────────╮ ╭ Done 1 ─────────────────────────────╮
+│ W-11 invoice PDF shows the wrong V… │ │ W-12 migrate invoices to v13         │ │ W-9 bump rust-version to 1.89       │
+│   no note                           │ │   39 min  open the MR, ask the DBA … │ │   1 d  nothing left                 │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │┌───────────────────────────────────┐ │ │                                     │
+│                                     │ ││ new card in Todo: pick a template │ │ │                                     │
+│                                     │ ││>f  Feature                        │ │ │                                     │
+│                                     │ ││ b  Bug                            │ │ │                                     │
+│                                     │ ││ r  Research                       │ │ │                                     │
+│                                     │ ││ c  Chore                          │ │ │                                     │
+│                                     │ │└───────────────────────────────────┘ │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+│                                     │ │                                      │ │                                     │
+╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯ ╰─────────────────────────────────────╯
+╭ Latest note  W-11 ───────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ no note yet                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  v preview  k up  j down         ? help

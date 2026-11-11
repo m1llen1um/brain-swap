@@ -46,6 +46,10 @@ pub struct App {
     pub live: Option<Vec<LiveSession>>,
     /// The terminal's columns and rows at the last draw.
     pub size: (u16, u16),
+    /// The board shows the preview pane (when the screen is wide enough).
+    pub preview: bool,
+    /// The sessions of the card the preview pane shows, newest first.
+    pub board_sessions: Option<(CardId, Vec<CardSession>)>,
 }
 
 /// `column` indexes the board's columns.
@@ -358,8 +362,10 @@ pub enum Effect {
     LoadTrash,
     Restore(CardId, String),
     Columns(ColumnOp),
-    /// Asks herdr once which sessions are live, for card detail's markers.
+    /// Asks herdr once which sessions are live, for card detail's and the preview's markers.
     LoadLive,
+    /// Saves whether the board shows the preview, for the next start.
+    SavePreview(bool),
     /// Flips todo item `.1` of the card, which must still read `.2`.
     Toggle(CardId, usize, String),
     AddTodo(CardId, String),
@@ -389,6 +395,8 @@ impl App {
             hint_line: true,
             live: None,
             size: (80, 24),
+            preview: false,
+            board_sessions: None,
         }
     }
 
@@ -594,11 +602,13 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             return Vec::new();
         }
         Input::Sessions(card, sessions) => {
-            if let Mode::Detail(d) = &mut app.mode
-                && d.card == card
-            {
-                d.sessions = sessions;
-                d.session = d.session.min(d.sessions.len().saturating_sub(1));
+            match &mut app.mode {
+                Mode::Detail(d) if d.card == card => {
+                    d.sessions = sessions;
+                    d.session = d.session.min(d.sessions.len().saturating_sub(1));
+                }
+                Mode::Detail(_) => {}
+                _ => app.board_sessions = Some((card, sessions)),
             }
             return Vec::new();
         }
@@ -731,6 +741,14 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
     }
     match (&app.mode, action) {
         (Mode::Board, Some(Action::Quit)) => vec![Effect::Quit],
+        // Saved for the next start; herdr is asked once when the pane appears.
+        (Mode::Board, Some(Action::Preview)) => {
+            app.preview = !app.preview;
+            match app.preview {
+                true => vec![Effect::SavePreview(true), Effect::LoadLive],
+                false => vec![Effect::SavePreview(false)],
+            }
+        }
         (Mode::Board, Some(Action::New)) => {
             app.mode = Mode::TemplatePick { sel: 0 };
             Vec::new()

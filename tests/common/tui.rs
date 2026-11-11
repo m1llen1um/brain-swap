@@ -502,6 +502,21 @@ pub fn assert_modal_no_colour(buf: &Buffer) {
     }
 }
 
+/// The box, when the screen has one, has no colour; the board behind it may.
+pub fn assert_box_no_colour(buf: &Buffer) {
+    if modal_area(buf).is_some() {
+        assert_modal_no_colour(buf);
+    }
+}
+
+/// Every cell of row `y` has fg and bg `Color::Reset`.
+pub fn assert_row_no_colour(buf: &Buffer, y: u16) {
+    for x in 0..buf.area.width {
+        let c = &buf[(x, y)];
+        assert_eq!((c.fg, c.bg), (Color::Reset, Color::Reset), "cell {x},{y}");
+    }
+}
+
 /// Every cell has fg and bg `Color::Reset`; every TUI snapshot test calls it.
 pub fn assert_no_colour(buf: &Buffer) {
     for (i, c) in buf.content.iter().enumerate() {

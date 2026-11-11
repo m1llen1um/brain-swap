@@ -4,7 +4,9 @@ mod common;
 
 use brain_swap::tui::app::{App, Mode, context};
 use brain_swap::tui::view_help::label;
-use common::tui::{TuiFixture, assert_no_colour, detail, edit_config, modal, press, render, rows};
+use common::tui::{
+    TuiFixture, assert_box_no_colour, detail, edit_config, modal, press, render, rows,
+};
 use ratatui::style::Modifier;
 
 fn work_example() -> App {
@@ -108,6 +110,7 @@ fn board_cheatsheet_lists_board_actions_then_help_and_quit() {
             " d         delete card                delete",
             " t         open trash                 trash",
             " c         edit columns               columns",
+            " v         show or hide the preview   preview",
             " ?         this help                  help",
             " q, esc    quit                       quit",
         ]
@@ -267,7 +270,7 @@ fn hint_row_shows_the_most_used_keys_first_with_help_at_the_right() {
             Mode::Board,
             120,
             40,
-            " o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  k up  j down  h left  l right   ? help",
+            " o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  v preview  k up  j down         ? help",
         ),
         (
             views()[1].clone(),
@@ -414,7 +417,7 @@ fn ts7_2_help_and_message_snapshots() {
     for (name, app) in [("help", with_warning), ("message", message())] {
         for (w, h) in [(80, 24), (120, 40)] {
             let buf = render(&app, w, h);
-            assert_no_colour(&buf);
+            assert_box_no_colour(&buf);
             // The version changes with each release, the layout does not: the placeholder takes
             // its width, so the box border stays in place.
             let version = env!("CARGO_PKG_VERSION");

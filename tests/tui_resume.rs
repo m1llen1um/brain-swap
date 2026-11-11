@@ -14,8 +14,8 @@ use brain_swap::tui::app::{App, Effect, Input, Mode, Outcome, Pick, Section, Sel
 use brain_swap::tui::runtime::{Runtime, resume_place, run_resume};
 use brain_swap::tui::{Prepared, TuiStart, prepare};
 use common::tui::{
-    Ev, FakeEvents, FakeGuard, NoLauncher, TuiFixture, assert_no_colour, detail, fake_runtime_with,
-    key, modal, press, render, rows,
+    Ev, FakeEvents, FakeGuard, NoLauncher, TuiFixture, assert_box_no_colour, detail,
+    fake_runtime_with, key, modal, press, render, rows,
 };
 use jiff::tz::TimeZone;
 use ratatui::backend::TestBackend;
@@ -91,7 +91,7 @@ fn r_on_board_resumes_the_latest_placed_note() {
     );
     assert_eq!(app.status.as_deref(), Some("jumping..."));
     let buf = render(&app, 80, 24);
-    assert_no_colour(&buf);
+    assert_box_no_colour(&buf);
     insta::assert_snapshot!(rows(&buf).join("\n"));
 }
 
@@ -217,7 +217,7 @@ fn dead_session_with_resume_off_hints_how_to_turn_it_on() {
     );
     assert_eq!(app.mode, message(&text, Mode::Board));
     let buf = render(&app, 80, 24);
-    assert_no_colour(&buf);
+    assert_box_no_colour(&buf);
     insta::assert_snapshot!(rows(&buf).join("\n"));
 }
 
@@ -259,7 +259,7 @@ fn not_responding_outcome_shows_message_and_cwd() {
     let text = format!("herdr not responding\n{BILLING}");
     assert_eq!(app.mode, message(&text, Mode::Board));
     let buf = render(&app, 80, 24);
-    assert_no_colour(&buf);
+    assert_box_no_colour(&buf);
     insta::assert_snapshot!(rows(&buf).join("\n"));
 }
 
@@ -346,7 +346,7 @@ fn dead_session_with_resume_on_shows_the_menu_with_nothing_selected() {
     assert_eq!(app.mode, menu(12, 1, None, Mode::Board));
     assert_eq!(app.status, None);
     let buf = render(&app, 80, 24);
-    assert_no_colour(&buf);
+    assert_box_no_colour(&buf);
     insta::assert_snapshot!(rows(&buf).join("\n"));
 }
 

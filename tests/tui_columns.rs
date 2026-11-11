@@ -6,7 +6,7 @@ use brain_swap::core::board_file::ColumnOp;
 use brain_swap::core::model::CardId;
 use brain_swap::tui::app::{App, Effect, Input, Mode, Selection};
 use brain_swap::tui::runtime::Runtime;
-use common::tui::{TuiFixture, assert_no_colour, key, modal, press, render, rows};
+use common::tui::{TuiFixture, assert_modal_no_colour, key, modal, press, render, rows};
 use ratatui::backend::TestBackend;
 use std::fs;
 
@@ -59,15 +59,13 @@ fn editor(fx: &TuiFixture, sel: usize) -> Runtime<TestBackend> {
 }
 
 fn screen(app: &App) -> Vec<String> {
-    let buf = render(app, 80, 24);
-    assert_no_colour(&buf);
-    rows(&buf)
+    rows(&render(app, 80, 24))
 }
 
 /// The rows of the box the mode opens in, at 80x24.
 fn boxed(app: &App) -> Vec<String> {
     let buf = render(app, 80, 24);
-    assert_no_colour(&buf);
+    assert_modal_no_colour(&buf);
     modal(&buf)
 }
 
@@ -280,7 +278,7 @@ fn renaming_a_column_keeps_its_cards_in_it() {
     assert_eq!(rt.app().mode, Mode::Columns { sel: 1 });
     keys(&mut rt, &["q"]);
     assert_eq!(rt.app().board.cards_in(1)[0].id, id("W-12"));
-    assert!(screen(rt.app())[1].contains("Active (1)"));
+    assert!(screen(rt.app())[1].contains("╭ Active 1 "));
 }
 
 #[test]

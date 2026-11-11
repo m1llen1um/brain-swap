@@ -4,7 +4,9 @@ mod common;
 
 use brain_swap::core::time::parse_stamp;
 use brain_swap::tui::app::{App, Mode};
-use common::tui::{NOW, TuiFixture, assert_no_colour, modal, modal_area, press, render, rows};
+use common::tui::{
+    NOW, TuiFixture, assert_modal_no_colour, modal, modal_area, press, render, rows,
+};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -49,7 +51,7 @@ fn a_menu_opens_in_a_box_over_the_board_which_stays_around_it() {
     assert!(area.width < 70 && area.height < 20, "{area:?}");
     assert_eq!(modal(&buf)[0], " switch board");
     assert_view_behind(&buf, &render(&board(), 80, 24), area);
-    assert_no_colour(&buf);
+    assert_modal_no_colour(&buf);
 }
 
 #[test]

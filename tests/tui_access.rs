@@ -6,7 +6,9 @@ use brain_swap::core::keys::{Action, KeyMap};
 use brain_swap::core::model::CardId;
 use brain_swap::core::time::parse_stamp;
 use brain_swap::tui::app::{App, Effect, MenuPurpose, Mode};
-use common::tui::{NOW, TuiFixture, assert_no_colour, press, render};
+use common::tui::{
+    NOW, TuiFixture, assert_modal_no_colour, assert_no_colour, assert_row_no_colour, press, render,
+};
 
 fn board() -> App {
     TuiFixture::new(Some("work_example")).app()
@@ -62,7 +64,7 @@ fn config_error() -> App {
 #[test]
 fn every_action_has_a_default_key() {
     let keys = KeyMap::defaults();
-    assert_eq!(Action::all().count(), 32);
+    assert_eq!(Action::all().count(), 33);
     for a in Action::all() {
         assert!(!keys.keys(a).is_empty(), "{}", a.config_name());
     }
@@ -121,7 +123,9 @@ fn the_column_name_prompt_has_a_default_way_back_to_the_editor() {
 fn shell_screens_use_no_colour() {
     let mut status = board();
     status.status = Some("move failed: card 4 is locked".into());
-    for app in [help(), message(), config_error(), status] {
-        assert_no_colour(&render(&app, 80, 24));
+    for app in [help(), message()] {
+        assert_modal_no_colour(&render(&app, 80, 24));
     }
+    assert_no_colour(&render(&config_error(), 80, 24));
+    assert_row_no_colour(&render(&status, 80, 24), 23);
 }

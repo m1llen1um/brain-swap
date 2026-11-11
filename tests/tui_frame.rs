@@ -3,7 +3,7 @@
 mod common;
 
 use brain_swap::tui::app::{App, Input, Outcome, update};
-use common::tui::{TuiFixture, assert_no_colour, press, render, rows};
+use common::tui::{TuiFixture, assert_row_no_colour, press, render, rows};
 
 fn work_example() -> App {
     TuiFixture::new(Some("work_example")).app()
@@ -55,5 +55,5 @@ fn ts7_1_key_press_clears_status() {
 
 #[test]
 fn status_line_uses_no_colour() {
-    assert_no_colour(&render(&hello(), 80, 24));
+    assert_row_no_colour(&render(&hello(), 80, 24), 23);
 }

@@ -7,7 +7,7 @@ use brain_swap::core::model::CardId;
 use brain_swap::tui::app::{App, Input, MenuPurpose, Mode};
 use brain_swap::tui::runtime::Runtime;
 use brain_swap::tui::{TuiStart, prepare};
-use common::tui::{TuiFixture, assert_no_colour, key, modal, render, rows};
+use common::tui::{TuiFixture, assert_box_no_colour, key, modal, render, rows};
 use ratatui::backend::TestBackend;
 use std::fs;
 
@@ -41,14 +41,14 @@ fn keys(rt: &mut Runtime<TestBackend>, keys: &[&str]) {
 
 fn screen(app: &App) -> Vec<String> {
     let buf = render(app, 80, 24);
-    assert_no_colour(&buf);
+    assert_box_no_colour(&buf);
     rows(&buf)
 }
 
 /// The rows of the box the mode opens in, at 80x24.
 fn boxed(app: &App) -> Vec<String> {
     let buf = render(app, 80, 24);
-    assert_no_colour(&buf);
+    assert_box_no_colour(&buf);
     modal(&buf)
 }
 

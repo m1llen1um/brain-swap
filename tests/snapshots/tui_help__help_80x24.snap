@@ -2,26 +2,26 @@
 source: tests/tui_help.rs
 expression: text
 ---
- work  ~/.loc┌───────────────────────────────────────────────────┐
- > Todo (1)  │ help  brain-swap <v>                              │
- W-11 invoice│ k, up     select card above          up           │-version to
-   no note   │ j, down   select card below          down         │g left
-             │ h, left   focus column left          left         │
-             │ l, right  focus column right         right        │
-             │ H         move card left             move_left    │
-             │ L         move card right            move_right   │
-             │ o, enter  open card detail           open         │
-             │ r         jump to or resume session  resume       │
-             │ n         new card                   new          │
-             │ e         edit card in editor        edit         │
-             │ b         switch board               switch_board │
-             │ d         delete card                delete       │
-             │ t         open trash                 trash        │
-             │ c         edit columns               columns      │
-             │ ?         this help                  help         │
- ------------│ q, esc    quit                       quit         │-------------
- W-11 no note│                                                   │
-             │ warnings:                                         │
-             │ config: unknown key 'colour'                      │
-             └───────────────────────────────────────────────────┘
- o open  r resume  n new  e edit  d delete  t trash  b board  q quit     ? help
+ work   ~/.lo┌───────────────────────────────────────────────────┐      3 cards
+╭ Todo 1 ────│ help  brain-swap <v>                              │─────────────╮
+│ W-11 invoic│ k, up     select card above          up           │ust-version… │
+│   no note  │ j, down   select card below          down         │hing left    │
+│            │ h, left   focus column left          left         │             │
+│            │ l, right  focus column right         right        │             │
+│            │ H         move card left             move_left    │             │
+│            │ L         move card right            move_right   │             │
+│            │ o, enter  open card detail           open         │             │
+│            │ r         jump to or resume session  resume       │             │
+│            │ n         new card                   new          │             │
+│            │ e         edit card in editor        edit         │             │
+│            │ b         switch board               switch_board │             │
+│            │ d         delete card                delete       │             │
+│            │ t         open trash                 trash        │             │
+│            │ c         edit columns               columns      │             │
+│            │ v         show or hide the preview   preview      │             │
+│            │ ?         this help                  help         │             │
+╰────────────│ q, esc    quit                       quit         │─────────────╯
+╭ Latest note│                                                   │─────────────╮
+│ no note yet│ warnings:                                         │             │
+╰────────────│ config: unknown key 'colour'                      │─────────────╯
+ o open  r re└───────────────────────────────────────────────────┘it     ? help

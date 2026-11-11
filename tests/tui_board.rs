@@ -4,10 +4,11 @@ mod common;
 
 use brain_swap::core::model::{Card, CardId};
 use brain_swap::tui::app::{App, Input, Selection, update};
-use brain_swap::tui::view_board::{card_lines, panel_lines};
+use brain_swap::tui::view_board::card_lines;
 use brain_swap::tui::{gate, prepare};
-use common::tui::{Ev, TuiFixture, assert_no_colour, render, rows, write_card};
-use ratatui::style::Modifier;
+use common::tui::{Ev, TuiFixture, render, rows, write_card};
+use ratatui::buffer::Buffer;
+use ratatui::style::{Color, Modifier};
 use std::time::Duration;
 
 fn app(fixture: &str) -> App {
@@ -74,75 +75,87 @@ fn empty_next_and_doing_show_only_age() {
 }
 
 #[test]
-fn ts7_2_header_shows_board_name_and_path_only() {
+fn header_shows_board_name_path_and_card_count() {
     let rows = rows(&render(&app("work_example"), 80, 24));
-    assert_eq!(rows[0], " work  ~/.local/share/brain-swap/work");
+    assert!(
+        rows[0].starts_with(" work   ~/.local/share/brain-swap/work"),
+        "{}",
+        rows[0]
+    );
+    assert!(rows[0].ends_with("3 cards"), "{}", rows[0]);
+}
+
+/// The x where `text` starts on row `y`.
+fn col_of(buf: &Buffer, y: u16, text: &str) -> u16 {
+    let row: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+    let at = row
+        .find(text)
+        .unwrap_or_else(|| panic!("no {text:?} in {row:?}"));
+    u16::try_from(row[..at].chars().count()).unwrap()
 }
 
 #[test]
-fn ts7_3_column_headers_show_counts_and_focus() {
-    let row = &rows(&render(&w12_selected(), 80, 24))[1];
-    let at: Vec<usize> = ["Todo (1)", "> Doing (1)", "Done (1)"]
+fn column_boxes_are_titled_with_counts_and_the_focused_one_is_bright() {
+    let buf = render(&w12_selected(), 80, 24);
+    let row = &rows(&buf)[1];
+    let at: Vec<usize> = ["╭ Todo 1 ", "╭ Doing 1 ", "╭ Done 1 "]
         .iter()
         .map(|h| row.find(h).unwrap_or_else(|| panic!("{h} in {row}")))
         .collect();
     assert!(at.is_sorted(), "{row}");
+    let doing = col_of(&buf, 1, "╭ Doing 1");
+    assert_eq!(buf[(doing, 1)].fg, Color::White);
+    assert_eq!(buf[(doing + 2, 1)].fg, Color::Cyan);
+    let todo = col_of(&buf, 1, "╭ Todo 1");
+    assert_eq!(buf[(todo, 1)].fg, Color::DarkGray);
 }
 
 #[test]
-fn ts7_3_selection_is_reverse_video_and_focus_bold() {
+fn the_selected_card_rows_are_reversed_inside_their_box() {
     let buf = render(&w12_selected(), 80, 24);
-    let rows = rows(&buf);
-    let (x0, next) = (
-        rows[2].find("W-12").unwrap() as u16,
-        rows[2].find("W-9").unwrap() as u16,
-    );
+    let x0 = col_of(&buf, 2, "W-12");
+    let right = col_of(&buf, 1, "╭ Done") - 4;
     for y in 0..24 {
         for x in 0..80 {
-            let inside = (2..=3).contains(&y) && (x0..next - 2).contains(&x);
+            let inside = (2..=3).contains(&y) && (x0..=right).contains(&x);
             let reversed = buf[(x, y)].modifier.contains(Modifier::REVERSED);
             assert_eq!(reversed, inside, "cell ({x}, {y})");
         }
     }
-    let h = rows[1].find("> Doing (1)").unwrap() as u16;
-    for x in h..h + "> Doing (1)".len() as u16 {
-        assert!(
-            buf[(x, 1)].modifier.contains(Modifier::BOLD),
-            "cell ({x}, 1)"
-        );
-    }
 }
 
 #[test]
-fn ts7_3_text_is_cut_at_column_width() {
+fn text_is_cut_at_the_box_width_with_an_ellipsis() {
     let rows = rows(&render(&app("work_example"), 80, 24));
-    let next = rows[2].find("W-12").unwrap();
-    let todo = rows[2][..next].trim();
-    let rest = todo.strip_prefix("W-11 ").unwrap();
+    let todo: String = rows[2].chars().take_while(|&c| c != '╭').collect();
+    let todo = todo.split('│').nth(1).unwrap().trim();
+    let rest = todo
+        .strip_prefix("W-11 ")
+        .unwrap()
+        .strip_suffix('…')
+        .unwrap();
     assert!(!rest.is_empty(), "{todo}");
     assert!(
         "invoice PDF shows the wrong VAT".starts_with(rest),
         "{todo}"
     );
-    assert_ne!(rest, "invoice PDF shows the wrong VAT", "{todo}");
     assert!(rows.iter().all(|r| r.chars().count() <= 80));
 }
 
 #[test]
 fn a_stray_card_is_not_drawn() {
     let rows = rows(&render(&app("hand_edit"), 120, 40));
-    assert!(rows[1].ends_with("Done (1)"), "{}", rows[1]);
+    assert!(rows[1].contains("╭ Done 1 "), "{}", rows[1]);
     assert!(!rows.iter().any(|r| r.contains("W-13")), "{rows:#?}");
 }
 
 #[test]
-fn board_uses_no_colour() {
-    let buf = render(&w12_selected(), 80, 24);
-    assert!(
-        rows(&buf)[1].contains("> Doing (1)"),
-        "the board of test 7 is drawn"
-    );
-    assert_no_colour(&buf);
+fn ids_are_cyan_and_ages_yellow() {
+    let buf = render(&app("work_example"), 120, 40);
+    let x = col_of(&buf, 2, "W-9");
+    assert_eq!(buf[(x, 2)].fg, Color::Cyan);
+    let age = col_of(&buf, 3, "1 d");
+    assert_eq!(buf[(age, 3)].fg, Color::Yellow);
 }
 
 #[test]
@@ -216,68 +229,119 @@ fn idle_runtime_refreshes_ages_within_30_seconds() {
     assert!(w12_second_row(&last).contains("40 min"));
 }
 
+/// The rows of the cyan note box at the bottom: from its top border to its bottom one.
+fn note_box(rows: &[String]) -> Vec<String> {
+    let top = rows.iter().position(|r| r.starts_with("╭ Latest note"));
+    let Some(top) = top else {
+        return Vec::new();
+    };
+    let end = top + rows[top..].iter().position(|r| r.starts_with('╰')).unwrap();
+    rows[top..=end].to_vec()
+}
+
 #[test]
-fn panel_shows_latest_note_with_pane_and_cwd() {
-    let app = app("work_example");
-    assert_eq!(
-        panel_lines(Some(&card(&app, "W-12")), &app.now),
-        [
-            "W-12 latest: 39 min ago, pane w4V:p9, /home/smilen/Work/ati.billing",
-            "Doing:      migration test passes on staging",
-            "Next:       open the MR, ask the DBA for the v13 deploy list",
-            "Watch out:  nothing new",
-        ]
+fn note_box_shows_the_latest_note_with_folder_and_pane() {
+    let rows = rows(&render(&w12_selected(), 80, 24));
+    let note = note_box(&rows);
+    assert!(
+        note[0].starts_with("╭ Latest note  W-12 · 39 min ago "),
+        "{note:#?}"
+    );
+    assert!(
+        note[1].contains("Doing      migration test passes on staging"),
+        "{note:#?}"
+    );
+    assert!(
+        note[2].contains("Next       open the MR, ask the DBA for the v13 deploy list"),
+        "{note:#?}"
+    );
+    assert!(note[3].contains("Watch out  nothing new"), "{note:#?}");
+    assert!(
+        note[4].contains("/home/smilen/Work/ati.billing · pane w4V:p9"),
+        "{note:#?}"
     );
 }
 
 #[test]
-fn panel_marks_auto() {
-    let app = app("work_example");
-    let mut c = card(&app, "W-12");
-    let n = c.notes.last_mut().unwrap();
-    n.auto = true;
-    n.at = app.now.checked_sub(Duration::from_secs(12 * 60)).ok();
-    n.place.herdr = None;
-    assert_eq!(
-        panel_lines(Some(&c), &app.now)[0],
-        "W-12 latest: 12 min ago, auto, /home/smilen/Work/ati.billing"
+fn note_box_marks_auto() {
+    let fx = TuiFixture::new(Some("work_example"));
+    let path = fx.board_dir.join("W-12.md");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        text.replace(
+            "### 2026-10-08T11:12:40+03:00",
+            "### 2026-10-08T11:12:40+03:00 auto",
+        ),
+    )
+    .unwrap();
+    let mut app = fx.app();
+    app.sel = Selection {
+        column: 1,
+        card: Some(id("W-12")),
+    };
+    let note = note_box(&rows(&render(&app, 80, 24)));
+    assert!(
+        note[0].starts_with("╭ Latest note  W-12 · 39 min ago · auto "),
+        "{note:#?}"
     );
 }
 
 #[test]
-fn panel_without_pane_shows_cwd_only() {
-    let app = app("work_example");
-    assert_eq!(
-        panel_lines(Some(&card(&app, "W-9")), &app.now)[0],
-        "W-9 latest: 1 d ago, /home/smilen/Work/private/brain-swap"
+fn note_box_without_a_pane_shows_the_folder_only() {
+    let mut app = app("work_example");
+    app.sel = Selection {
+        column: 2,
+        card: Some(id("W-9")),
+    };
+    let note = note_box(&rows(&render(&app, 80, 24)));
+    let bottom = note.last().unwrap();
+    assert!(
+        bottom.contains("/home/smilen/Work/private/brain-swap"),
+        "{bottom}"
+    );
+    assert!(!bottom.contains("pane"), "{bottom}");
+}
+
+#[test]
+fn note_box_of_a_card_without_notes_says_no_note_yet() {
+    let mut app = app("work_example");
+    app.sel = Selection {
+        column: 0,
+        card: Some(id("W-11")),
+    };
+    let note = note_box(&rows(&render(&app, 80, 24)));
+    assert!(note[0].starts_with("╭ Latest note  W-11 "), "{note:#?}");
+    assert!(note[1].contains("no note yet"), "{note:#?}");
+}
+
+#[test]
+fn note_box_shows_every_line_of_a_part() {
+    let fx = TuiFixture::new(Some("work_example"));
+    let path = fx.board_dir.join("W-12.md");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        text.replace(
+            "- Doing: migration test passes on staging",
+            "- Doing: first\n  second",
+        ),
+    )
+    .unwrap();
+    let mut app = fx.app();
+    app.sel = Selection {
+        column: 1,
+        card: Some(id("W-12")),
+    };
+    let note = note_box(&rows(&render(&app, 80, 24))).join("\n");
+    assert!(
+        note.contains("Doing      first") && note.contains("second"),
+        "{note}"
     );
 }
 
 #[test]
-fn panel_without_notes_says_no_note_yet() {
-    let app = app("work_example");
-    assert_eq!(
-        panel_lines(Some(&card(&app, "W-11")), &app.now),
-        ["W-11 no note yet"]
-    );
-}
-
-#[test]
-fn panel_shows_first_line_of_each_part() {
-    let app = app("work_example");
-    let mut c = card(&app, "W-12");
-    c.notes.last_mut().unwrap().doing = "first\nsecond".into();
-    assert_eq!(panel_lines(Some(&c), &app.now)[1], "Doing:      first");
-}
-
-/// A row of only `-` after the margin.
-fn is_separator(row: &str) -> bool {
-    let r = row.trim();
-    !r.is_empty() && r.chars().all(|c| c == '-')
-}
-
-#[test]
-fn panel_with_no_selection_shows_only_separator() {
+fn note_box_with_no_selection_is_empty() {
     let fx = TuiFixture::new(Some("work_example"));
     std::fs::remove_file(fx.board_dir.join("W-11.md")).unwrap();
     let mut app = fx.app();
@@ -286,62 +350,47 @@ fn panel_with_no_selection_shows_only_separator() {
         card: None,
     };
     let rows = rows(&render(&app, 80, 24));
-    assert!(rows.iter().any(|r| is_separator(r)), "{rows:#?}");
-    assert!(!rows.iter().any(|r| r.contains("latest:")), "{rows:#?}");
+    let note = note_box(&rows);
+    assert!(note[0].starts_with("╭ Latest note ─"), "{rows:#?}");
+    assert_eq!(note.len(), 2, "{rows:#?}");
 }
 
 #[test]
-fn panel_hidden_below_20_rows() {
+fn note_box_hidden_below_20_rows() {
     let app = w12_selected();
     let low = rows(&render(&app, 80, 19));
-    assert!(!low.iter().any(|r| is_separator(r)), "{low:#?}");
-    assert!(!low.iter().any(|r| r.contains("latest:")), "{low:#?}");
+    assert!(note_box(&low).is_empty(), "{low:#?}");
     let high = rows(&render(&app, 80, 20));
-    assert!(high.iter().any(|r| is_separator(r)), "{high:#?}");
-    assert!(high.iter().any(|r| r.contains("latest:")), "{high:#?}");
+    assert!(!note_box(&high).is_empty(), "{high:#?}");
 }
 
 #[test]
-fn ts4_9_board_snapshot_80x24() {
-    let buf = render(&w12_selected(), 80, 24);
-    let rows = rows(&buf);
-    let text = rows.join("\n");
-    for want in [
-        " work  ~/.local/share/brain-swap/work",
-        "> Doing (1)",
-        "no note",
-        // Equal column widths cut two characters before the drawing's `ask`.
-        "39 min  open the MR, a",
-        "1 d  nothing left",
-        " W-12 latest: 39 min ago, pane w4V:p9, /home/smilen/Work/ati.billing",
-        " Doing:      migration test passes on staging",
-        " Next:       open the MR, ask the DBA for the v13 deploy list",
-        " Watch out:  nothing new",
-    ] {
-        assert!(text.contains(want), "{want} in {text}");
-    }
-    assert!(!text.contains("39 min  open the MR, as"), "{text}");
-    assert!(rows.iter().any(|r| is_separator(r)), "{text}");
-    assert_no_colour(&buf);
-    insta::assert_snapshot!(text);
+fn a_blank_row_follows_each_card_on_tall_screens_only() {
+    let fx = TuiFixture::new(Some("work_example"));
+    write_card(
+        &fx.board_dir,
+        "W-21",
+        "Doing",
+        "2026-10-08T09:00:00+03:00",
+        &[],
+    );
+    let mut app = fx.app();
+    app.sel = Selection {
+        column: 1,
+        card: Some(id("W-12")),
+    };
+    let tall = rows(&render(&app, 120, 40));
+    let at = |rows: &[String], id: &str| rows.iter().position(|r| r.contains(id)).unwrap();
+    assert_eq!(at(&tall, "W-21") - at(&tall, "W-12"), 3, "{tall:#?}");
+    let short = rows(&render(&app, 80, 24));
+    assert_eq!(at(&short, "W-21") - at(&short, "W-12"), 2, "{short:#?}");
 }
 
 #[test]
-fn ts4_9_board_snapshot_120x40() {
-    let buf = render(&w12_selected(), 120, 40);
-    assert_no_colour(&buf);
-    insta::assert_snapshot!(rows(&buf).join("\n"));
-}
-
-#[test]
-fn panel_uses_no_colour() {
+fn board_snapshots() {
     for (w, h) in [(80, 24), (120, 40)] {
-        let buf = render(&w12_selected(), w, h);
-        assert!(
-            rows(&buf).iter().any(|r| r.contains("W-12 latest:")),
-            "the panel of tests 8 and 9 is drawn"
-        );
-        assert_no_colour(&buf);
+        let text = rows(&render(&w12_selected(), w, h)).join("\n");
+        insta::assert_snapshot!(format!("board_boxes_{w}x{h}"), text);
     }
 }
 
@@ -372,7 +421,7 @@ fn a_card_turned_stray_on_reload_leaves_the_board_without_a_menu_or_warning() {
     rt.tick();
     rt.draw().unwrap();
     let rows = rows(rt.terminal.backend().buffer());
-    assert!(rows[1].contains("Doing (0)"), "{}", rows[1]);
+    assert!(rows[1].contains("╭ Doing 0 "), "{}", rows[1]);
     assert!(!rows.iter().any(|r| r.contains("W-12")), "{rows:#?}");
     let app = rt.app();
     assert_eq!(app.mode, brain_swap::tui::app::Mode::Board);
@@ -388,7 +437,6 @@ fn board_snapshot_80x24() {
         card: Some(id("W-20")),
     };
     let buf = render(&app, 80, 24);
-    assert_no_colour(&buf);
     insta::assert_snapshot!(rows(&buf).join("\n"));
 }
 
@@ -399,7 +447,7 @@ fn first_run_shows_notice_and_empty_board() {
     let path = start.config.as_ref().unwrap().created.clone().unwrap();
     let app = prepare(&mut fx.env, start).unwrap().app;
     let mut rows = rows(&render(&app, 80, 24));
-    for want in ["> Todo (0)", "Doing (0)", "Done (0)"] {
+    for want in ["╭ Todo 0 ", "╭ Doing 0 ", "╭ Done 0 "] {
         assert!(rows[1].contains(want), "{want} in {}", rows[1]);
     }
     // A long temp root (macOS TMPDIR) is cut at 80 columns: compare the cut, pin the full notice.

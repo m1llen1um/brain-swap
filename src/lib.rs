@@ -106,6 +106,7 @@ pub mod tui {
         app.templates = templates.iter().map(|t| (t.name.clone(), t.key)).collect();
         app.boards = config.boards.clone();
         app.hint_line = config.hint_line;
+        app.preview = runtime::read_preview(env);
         app.warnings = loaded
             .warnings
             .into_iter()

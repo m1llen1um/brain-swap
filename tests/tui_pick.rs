@@ -10,7 +10,7 @@ use brain_swap::tui::app::{App, Effect, Input, Mode};
 use brain_swap::tui::runtime::{Clock, Runtime};
 use brain_swap::tui::{TuiStart, prepare};
 use common::tui::{
-    TuiFixture, assert_no_colour, key, modal, modal_area, press, render, rows, write_card,
+    TuiFixture, assert_box_no_colour, key, modal, modal_area, press, render, rows, write_card,
 };
 use jiff::tz::TimeZone;
 use ratatui::backend::TestBackend;
@@ -138,7 +138,7 @@ fn template_pick_snapshots() {
     press(&mut app, &["n"]);
     for (w, h) in [(80, 24), (120, 40)] {
         let buf = render(&app, w, h);
-        assert_no_colour(&buf);
+        assert_box_no_colour(&buf);
         let a = modal_area(&buf).unwrap();
         assert!(buf[(a.x, a.y + 1)].modifier.contains(Modifier::REVERSED));
         assert!(!buf[(a.x, a.y + 2)].modifier.contains(Modifier::REVERSED));
@@ -301,7 +301,7 @@ fn board_pick_snapshots() {
     let root = fx.home.parent().unwrap().display().to_string();
     for (w, h) in [(80, 24), (120, 40)] {
         let buf = render(&app, w, h);
-        assert_no_colour(&buf);
+        assert_box_no_colour(&buf);
         let a = modal_area(&buf).unwrap();
         assert!(buf[(a.x, a.y + 1)].modifier.contains(Modifier::REVERSED));
         assert!(!buf[(a.x, a.y + 2)].modifier.contains(Modifier::REVERSED));
@@ -422,7 +422,7 @@ fn title_input_snapshots() {
     app.sel.column = 0;
     for (w, h) in [(80, 24), (120, 40)] {
         let buf = render(&app, w, h);
-        assert_no_colour(&buf);
+        assert_box_no_colour(&buf);
         insta::assert_snapshot!(format!("title_input_{w}x{h}"), rows(&buf).join("\n"));
     }
 }

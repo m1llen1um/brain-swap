@@ -92,7 +92,7 @@ fn header(frame: &mut Frame, area: Rect, app: &App, card: &Card) {
 }
 
 /// `text` word-wrapped to `width` columns; a word longer than the width is cut.
-fn wrap(text: &str, width: usize) -> Vec<String> {
+pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
     let mut out = Vec::new();
     for line in text.lines() {
@@ -139,7 +139,7 @@ fn wrap_item(line: &str, width: usize) -> Vec<String> {
 
 /// The latest note's Doing, Next and Watch out, yellow labels and continuation rows indented
 /// to the text, wrapped to `width`; `no note yet` without one.
-fn latest_lines(card: &Card, width: usize) -> Vec<Line<'static>> {
+pub(super) fn latest_lines(card: &Card, width: usize) -> Vec<Line<'static>> {
     let Some(n) = card.latest_note() else {
         return vec![Line::from("no note yet")];
     };
@@ -163,7 +163,7 @@ fn latest_lines(card: &Card, width: usize) -> Vec<Line<'static>> {
 }
 
 /// `live` or `dead` for a note with a session, once herdr answered.
-fn marker(app: &App, note: &Note) -> Option<Span<'static>> {
+pub(super) fn marker(app: &App, note: &Note) -> Option<Span<'static>> {
     match note.place.session.as_deref().and_then(|s| app.is_live(s)) {
         Some(true) => Some(Span::styled("live", Style::new().fg(Color::Green))),
         Some(false) => Some(Span::styled("dead", Style::new().fg(Color::Red))),
@@ -224,7 +224,7 @@ fn latest_block(app: &App, card: &Card, width: usize) -> Block<'static> {
 
 /// ` <folder> · pane <pane> · session <short id> `, whichever parts are known, at the right;
 /// within `width` the session goes first, then the folder.
-fn place_line(app: &App, place: &Place, width: usize) -> Line<'static> {
+pub(super) fn place_line(app: &App, place: &Place, width: usize) -> Line<'static> {
     let folder = place
         .cwd
         .as_ref()
