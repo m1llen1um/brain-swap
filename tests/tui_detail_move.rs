@@ -45,9 +45,9 @@ fn m_opens_the_menu_of_all_columns_on_the_card_column_marked_current() {
         modal(&buf),
         [
             " move W-4 tidy notes to:",
-            ">Todo (current)",
-            " Doing",
-            " Done"
+            ">1. Todo (current)",
+            " 2. Doing",
+            " 3. Done"
         ]
     );
 }
@@ -69,7 +69,7 @@ fn the_menu_starts_on_the_stored_column_matched_as_move_matches() {
         "{:?}",
         app.mode
     );
-    assert_eq!(modal(&render(&app, 80, 24))[2], ">Doing (current)");
+    assert_eq!(modal(&render(&app, 80, 24))[2], ">2. Doing (current)");
 }
 
 #[test]

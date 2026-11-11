@@ -164,8 +164,8 @@ fn open_url_with_two_urls_shows_both_to_pick_from() {
         modal(&buf),
         [
             " open a URL of W-4 tidy notes:",
-            &format!(">{PR}"),
-            " https://example.com/b",
+            &format!(">1. {PR}"),
+            " 2. https://example.com/b",
         ]
     );
     assert_eq!(

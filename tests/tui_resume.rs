@@ -376,9 +376,9 @@ fn menu_marks_a_row_only_once_it_is_selected() {
         picked[..4],
         [
             " resume W-12 migrate invoices to v13 in:",
-            " new pane",
-            " new tab",
-            ">new workspace"
+            " 1. new pane",
+            " 2. new tab",
+            ">3. new workspace"
         ]
     );
 }

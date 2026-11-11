@@ -258,9 +258,9 @@ fn enter_in_the_trash_lists_every_column_starting_on_the_stored_one() {
         boxed(&app),
         [
             " restore W-12 migrate invoices to v13 to:",
-            " Todo",
-            ">Doing (current)",
-            " Done",
+            " 1. Todo",
+            ">2. Doing (current)",
+            " 3. Done",
         ]
     );
 }
@@ -279,11 +279,11 @@ fn menu_starts_on_the_first_column_when_the_board_lacks_the_stored_one() {
     app.mode = Mode::Trash { sel: at("W-5") };
     press(&mut app, &["enter"]);
     assert!(matches!(app.mode, Mode::ColumnMenu { sel: 1, .. }));
-    assert_eq!(boxed(&app)[2], ">Doing (current)");
+    assert_eq!(boxed(&app)[2], ">2. Doing (current)");
     app.mode = Mode::Trash { sel: at("W-6") };
     press(&mut app, &["enter"]);
     assert!(matches!(app.mode, Mode::ColumnMenu { sel: 0, .. }));
-    assert_eq!(boxed(&app)[1..], [">Todo", " Doing", " Done"]);
+    assert_eq!(boxed(&app)[1..], [">1. Todo", " 2. Doing", " 3. Done"]);
 }
 
 #[test]

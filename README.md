@@ -39,6 +39,8 @@ Card detail keys: `tab` next section, `j` `k` move in it, `z` collapse, `m` move
 
 Column editor keys: `j` `k` select, `a` add, `e` rename, `d` remove, `K` `J` move, `q` back. In the trash, `enter` restores the selected card.
 
+In a list menu (boards, columns, resume targets, URLs), `1` to `9` pick that row at once; the template menu uses the templates' letters.
+
 The full guide with examples is [docs/usage.md](docs/usage.md).
 
 ## Install

@@ -3,7 +3,7 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 
-use super::app::{App, MenuPurpose, Mode, RESUME_MENU, column_index, create_column};
+use super::app::{App, MenuPurpose, Mode, RESUME_MENU, column_index, create_column, row_number};
 use super::view_modal::Modal;
 
 /// The title, then ` <hotkey>  <name>` per template; the selected row starts `>`, reversed.
@@ -31,7 +31,7 @@ pub fn templates(app: &App) -> Modal {
     }
 }
 
-/// ` switch board`, then ` <name>  <path>` per board with HOME as `~`; the selected row starts `>`, reversed.
+/// ` switch board`, then ` <n>. <name>  <path>` per board with HOME as `~`; the selected row starts `>`, reversed.
 pub fn boards(app: &App) -> Modal {
     let sel = match app.mode {
         Mode::BoardPick { sel } => sel,
@@ -48,7 +48,10 @@ pub fn boards(app: &App) -> Modal {
             Ok(rel) => format!("~/{}", rel.display()),
             Err(_) => path.display().to_string(),
         };
-        lines.push(Line::styled(format!("{mark}{name}  {path}"), style));
+        lines.push(Line::styled(
+            format!("{mark}{}{name}  {path}", row_number(i)),
+            style,
+        ));
     }
     Modal {
         lines,
@@ -102,7 +105,10 @@ pub fn columns(app: &App) -> Modal {
             (' ', Style::default())
         };
         let note = if Some(i) == current { " (current)" } else { "" };
-        lines.push(Line::styled(format!("{mark}{name}{note}"), style));
+        lines.push(Line::styled(
+            format!("{mark}{}{name}{note}", row_number(i)),
+            style,
+        ));
     }
     Modal {
         lines,
@@ -123,7 +129,10 @@ pub fn resume(app: &App) -> Modal {
         } else {
             (' ', Style::default())
         };
-        lines.push(Line::styled(format!("{mark}{name}"), style));
+        lines.push(Line::styled(
+            format!("{mark}{}{name}", row_number(i)),
+            style,
+        ));
     }
     Modal {
         lines,
@@ -147,7 +156,7 @@ pub fn urls(app: &App) -> Modal {
         } else {
             (' ', Style::default())
         };
-        lines.push(Line::styled(format!("{mark}{url}"), style));
+        lines.push(Line::styled(format!("{mark}{}{url}", row_number(i)), style));
     }
     Modal {
         lines,

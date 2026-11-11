@@ -672,9 +672,13 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
         return Vec::new();
     }
     let press = key_press(&event);
-    let action = press
+    let mut action = press
         .zip(context(&app.mode))
         .and_then(|(p, ctx)| app.keys.action(ctx, &p));
+    // An unbound row number in a numbered menu selects that row and confirms it.
+    if action.is_none() && pick_number(app, press) {
+        action = Some(Action::Confirm);
+    }
     match (&app.mode, action) {
         (Mode::Board, Some(Action::Quit)) => vec![Effect::Quit],
         (Mode::Board, Some(Action::New)) => {
@@ -1367,6 +1371,50 @@ pub fn key_press(event: &KeyEvent) -> Option<KeyPress> {
         // crossterm reports Shift+Tab as BackTab with SHIFT set; the SHIFT is part of the key.
         shift: m.contains(KeyModifiers::SHIFT) && key != Key::BackTab,
     })
+}
+
+/// The number of rows of a menu whose rows 1 to 9 are numbered; `None` for any other mode.
+pub fn numbered_rows(app: &App) -> Option<usize> {
+    match &app.mode {
+        Mode::BoardPick { .. } => Some(app.boards.len()),
+        Mode::ColumnMenu { .. } => Some(app.board.meta.columns.len()),
+        Mode::ResumeMenu { .. } => Some(RESUME_MENU.len()),
+        Mode::UrlPick { urls, .. } => Some(urls.len()),
+        _ => None,
+    }
+}
+
+/// `1` to `9` in a numbered menu selects that row when it exists; true when it did.
+fn pick_number(app: &mut App, press: Option<KeyPress>) -> bool {
+    let Some(KeyPress {
+        key: Key::Char(c @ '1'..='9'),
+        ctrl: false,
+        alt: false,
+        ..
+    }) = press
+    else {
+        return false;
+    };
+    let row = c as usize - '1' as usize;
+    if numbered_rows(app).is_none_or(|n| row >= n) {
+        return false;
+    }
+    match &mut app.mode {
+        Mode::BoardPick { sel } | Mode::ColumnMenu { sel, .. } | Mode::UrlPick { sel, .. } => {
+            *sel = row;
+        }
+        Mode::ResumeMenu { sel, .. } => *sel = Some(row),
+        _ => return false,
+    }
+    true
+}
+
+/// The `1. ` before menu row `i` (0-based); three spaces from row 10 on.
+pub fn row_number(i: usize) -> String {
+    match i {
+        0..=8 => format!("{}. ", i + 1),
+        _ => "   ".to_string(),
+    }
 }
 
 /// Help, Message and ConfigError take any key, so they have no context. The delete

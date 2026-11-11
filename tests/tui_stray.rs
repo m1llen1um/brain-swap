@@ -62,9 +62,9 @@ fn the_tui_opens_with_a_menu_naming_the_stray_card_and_its_column() {
         rows,
         [
             " move W-5 stray W-5 from Old to:",
-            ">Todo",
-            " Doing",
-            " Done"
+            ">1. Todo",
+            " 2. Doing",
+            " 3. Done"
         ]
     );
     assert!(!rows.iter().any(|r| r.ends_with("? help")), "{rows:#?}");

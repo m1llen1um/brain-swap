@@ -189,7 +189,7 @@ Run `brain-swap` with no arguments. Default keys:
 
 `?` works in the board, card detail, the trash and the column editor. Its first row names the brain-swap version you run. Below it lists the keys of the view you are in: each key, what it does and its config name for rebinding, then any warnings. A row at the bottom of each view shows its keys with a word each, the most used first and as many as fit the width, and `? help` at the right; `hint_line = false` hides it (see [Configuration](#configuration)).
 
-Menus, prompts, messages and help open in a box in the middle of the screen, over the view you opened them from, which stays in sight, dimmed.
+Menus, prompts, messages and help open in a box in the middle of the screen, over the view you opened them from, which stays in sight, dimmed. In a list menu (switch board, the column menus, the resume menu and the URL list) rows 1 to 9 show their number: pressing it picks that row at once, as moving there and pressing `enter` does. The template menu has no numbers; it uses each template's letter.
 
 ### Card detail
 

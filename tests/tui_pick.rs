@@ -201,7 +201,7 @@ fn switch_board_lists_configured_boards() {
     let frame = modal(&render(&app, 80, 24));
     let names: Vec<&str> = frame[1..4]
         .iter()
-        .map(|r| r[1..].split_whitespace().next().unwrap_or(""))
+        .map(|r| r[1..].split_whitespace().nth(1).unwrap_or(""))
         .collect();
     assert_eq!(names, ["work", "home", "personal"], "{frame:?}");
 }
