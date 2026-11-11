@@ -10,8 +10,8 @@
 mod common;
 
 use brain_swap::adapters::herdr::{
-    BUDGET, Budget, CALL_TIMEOUT, FocusError, Focused, LivePane, PaneStatus, Target, capture,
-    focus, list_panes, live_sessions, locate, pane_session, start, workspace_ids,
+    BUDGET, Budget, CALL_TIMEOUT, FocusError, Focused, LivePane, LiveSession, PaneStatus, Target,
+    capture, focus, list_panes, live_sessions, locate, pane_session, start, workspace_ids,
 };
 use brain_swap::adapters::runner::{Answer, FakeRunner, RunOutcome, Runner};
 use brain_swap::core::env::Env;
@@ -423,8 +423,14 @@ fn live_sessions_lists_the_session_of_every_pane_of_every_workspace() {
     assert_eq!(
         live_sessions(&fake),
         Some(vec![
-            "9b1e04d2-5c1f-4b0e-8a57-0d3c2f6e1a90".to_string(),
-            "55583127-a22a-49bc-a803-e777c377a595".to_string(),
+            LiveSession {
+                session: "9b1e04d2-5c1f-4b0e-8a57-0d3c2f6e1a90".to_string(),
+                title: None,
+            },
+            LiveSession {
+                session: "55583127-a22a-49bc-a803-e777c377a595".to_string(),
+                title: None,
+            },
         ])
     );
     assert_eq!(fake.calls(), FOUR[1..]);

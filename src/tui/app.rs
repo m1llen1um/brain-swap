@@ -4,11 +4,12 @@ use std::path::PathBuf;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use crate::adapters::herdr::{PaneStatus, Target};
+use crate::adapters::herdr::{LiveSession, PaneStatus, Target};
 use crate::core::board_file::ColumnOp;
 use crate::core::card_file::todos;
 use crate::core::keys::{Action, Key, KeyContext, KeyMap, KeyPress};
 use crate::core::model::{Board, BoardMeta, Card, CardId, Note, Place};
+use crate::core::session::CardSession;
 use crate::core::time::Stamp;
 
 /// Rows `scroll_down` and `scroll_up` move the whole card detail view.
@@ -50,7 +51,7 @@ pub struct App {
     pub hint_line: bool,
     /// The sessions herdr reported live when card detail last opened; `None` when herdr was not
     /// asked or did not answer.
-    pub live: Option<Vec<String>>,
+    pub live: Option<Vec<LiveSession>>,
     /// The terminal's columns and rows at the last draw.
     pub size: (u16, u16),
 }
@@ -255,6 +256,13 @@ pub enum Mode {
         form: Box<ParkForm>,
         back: Box<Mode>,
     },
+    /// The card's sessions to jump to or resume one of, newest first; `sel` indexes `sessions`.
+    SessionMenu {
+        card: CardId,
+        sessions: Vec<CardSession>,
+        sel: usize,
+        back: Box<Mode>,
+    },
     /// The card's URLs to open one of; `sel` indexes `urls`.
     UrlPick {
         card: CardId,
@@ -283,7 +291,7 @@ pub enum Input {
     Reloaded(Board),
     TrashLoaded(Vec<Card>),
     /// The sessions herdr reports live, `None` when it did not answer.
-    Live(Option<Vec<String>>),
+    Live(Option<Vec<LiveSession>>),
     /// Pasted text, as the terminal hands it over in one piece.
     Paste(String),
     Done(Outcome),
@@ -313,6 +321,8 @@ pub enum Outcome {
     NoNote,
     /// The dead session's folder no longer exists.
     FolderGone(PathBuf),
+    /// The card has two or more sessions to pick from, newest first.
+    Sessions(CardId, Vec<CardSession>),
     /// The column editor's change is written.
     Columns(ColumnOp),
 }
@@ -340,6 +350,8 @@ pub enum Effect {
     Resume(CardId, Pick),
     /// Resumes the dead session at the place in the target.
     ResumeIn(CardId, Place, Target),
+    /// Jumps to or resumes the session at the place, as `Resume` does once it has a place.
+    ResumePlace(CardId, Place),
     Trash(CardId),
     LoadTrash,
     Restore(CardId, String),
@@ -395,6 +407,20 @@ impl App {
             mode: Mode::ConfigError(text),
             ..App::new(board, KeyMap::defaults(), now, PathBuf::new())
         }
+    }
+
+    /// Whether herdr last reported `session` live; `None` when herdr was not asked.
+    pub fn is_live(&self, session: &str) -> Option<bool> {
+        let live = self.live.as_ref()?;
+        Some(live.iter().any(|l| l.session == session))
+    }
+
+    /// The title of the pane herdr last reported running `session`.
+    pub fn live_title(&self, session: &str) -> Option<&str> {
+        let live = self.live.as_ref()?;
+        live.iter()
+            .find(|l| l.session == session)
+            .and_then(|l| l.title.as_deref())
     }
 
     pub fn selected_card(&self) -> Option<&Card> {
@@ -533,6 +559,7 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
                 | Mode::ColumnMenu { back, .. }
                 | Mode::TodoInput { back, .. }
                 | Mode::ParkForm { back, .. }
+                | Mode::SessionMenu { back, .. }
                 | Mode::UrlPick { back, .. } => &mut **back,
                 m => m,
             };
@@ -542,7 +569,9 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
                     None => app.mode = Mode::Board,
                 }
             }
-            if let Mode::DeleteConfirm { card, .. } | Mode::ResumeMenu { card, .. } = app.mode
+            if let Mode::DeleteConfirm { card, .. }
+            | Mode::ResumeMenu { card, .. }
+            | Mode::SessionMenu { card, .. } = app.mode
                 && app.board.card(card).is_none()
             {
                 app.mode = Mode::Board;
@@ -636,6 +665,16 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             return Vec::new();
         }
         // Over the mode the resume started from.
+        Input::Done(Outcome::Sessions(card, sessions)) => {
+            app.status = None;
+            app.mode = Mode::SessionMenu {
+                card,
+                sessions,
+                sel: 0,
+                back: Box::new(app.mode.clone()),
+            };
+            return Vec::new();
+        }
         Input::Done(Outcome::Dead(card, place)) => {
             app.status = None;
             app.mode = Mode::ResumeMenu {
@@ -1228,6 +1267,35 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             app.mode = (**back).clone();
             effects
         }
+        (Mode::SessionMenu { .. }, Some(a @ (Action::Up | Action::Down))) => {
+            if let Mode::SessionMenu { sessions, sel, .. } = &mut app.mode {
+                let last = sessions.len().saturating_sub(1);
+                *sel = match a {
+                    Action::Up => sel.saturating_sub(1),
+                    _ => (*sel + 1).min(last),
+                };
+            }
+            Vec::new()
+        }
+        (
+            Mode::SessionMenu {
+                card,
+                sessions,
+                sel,
+                back,
+            },
+            Some(a @ (Action::Confirm | Action::Cancel)),
+        ) => {
+            let effects = match (a, sessions.get(*sel)) {
+                (Action::Confirm, Some(s)) => {
+                    app.status = Some("jumping...".into());
+                    vec![Effect::ResumePlace(*card, s.place.clone())]
+                }
+                _ => Vec::new(),
+            };
+            app.mode = (**back).clone();
+            effects
+        }
         // Only a view's keys include help.
         (_, Some(Action::Help)) => {
             app.mode = Mode::Help {
@@ -1380,6 +1448,7 @@ pub fn numbered_rows(app: &App) -> Option<usize> {
         Mode::ColumnMenu { .. } => Some(app.board.meta.columns.len()),
         Mode::ResumeMenu { .. } => Some(RESUME_MENU.len()),
         Mode::UrlPick { urls, .. } => Some(urls.len()),
+        Mode::SessionMenu { sessions, .. } => Some(sessions.len()),
         _ => None,
     }
 }
@@ -1400,7 +1469,10 @@ fn pick_number(app: &mut App, press: Option<KeyPress>) -> bool {
         return false;
     }
     match &mut app.mode {
-        Mode::BoardPick { sel } | Mode::ColumnMenu { sel, .. } | Mode::UrlPick { sel, .. } => {
+        Mode::BoardPick { sel }
+        | Mode::ColumnMenu { sel, .. }
+        | Mode::UrlPick { sel, .. }
+        | Mode::SessionMenu { sel, .. } => {
             *sel = row;
         }
         Mode::ResumeMenu { sel, .. } => *sel = Some(row),
@@ -1428,6 +1500,7 @@ pub fn context(mode: &Mode) -> Option<KeyContext> {
         | Mode::DeleteConfirm { .. }
         | Mode::ColumnMenu { .. }
         | Mode::ResumeMenu { .. }
+        | Mode::SessionMenu { .. }
         | Mode::UrlPick { .. } => Some(KeyContext::Picker),
         Mode::TitleInput { .. } | Mode::ColumnName { .. } | Mode::TodoInput { .. } => {
             Some(KeyContext::TitleInput)

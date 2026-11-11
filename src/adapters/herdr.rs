@@ -62,6 +62,25 @@ pub fn capture(env: &Env, _runner: &dyn Runner) -> Option<HerdrPlace> {
 
 /// The current pane's `agent_session.value`; `None` outside herdr or on any failure.
 pub fn pane_session(env: &Env, runner: &dyn Runner) -> Option<String> {
+    pane_info(env, runner)?.session
+}
+
+/// The current pane's `terminal_title_stripped`; `None` outside herdr, for an empty title or
+/// on any failure.
+pub fn pane_title(env: &Env, runner: &dyn Runner) -> Option<String> {
+    pane_info(env, runner)?.title
+}
+
+/// The session and title of one pane.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PaneInfo {
+    pub session: Option<String>,
+    pub title: Option<String>,
+}
+
+/// The current pane's session and title from one `pane get`; `None` outside herdr or on any
+/// failure.
+pub fn pane_info(env: &Env, runner: &dyn Runner) -> Option<PaneInfo> {
     let pane = env.herdr_pane_id.as_deref().filter(|p| !p.is_empty());
     let pane = pane.filter(|_| env.herdr_active())?;
     let RunOutcome::Exited {
@@ -73,7 +92,11 @@ pub fn pane_session(env: &Env, runner: &dyn Runner) -> Option<String> {
         return None;
     };
     let v: Value = serde_json::from_str(&stdout).ok()?;
-    Some(PaneJson::from_response(&v)?.session()?.to_string())
+    let p = PaneJson::from_response(&v)?;
+    Some(PaneInfo {
+        session: p.session().map(String::from),
+        title: p.title().map(String::from),
+    })
 }
 
 /// A tolerant reader over one herdr pane object; no serde-derived herdr types.
@@ -111,6 +134,13 @@ impl<'a> PaneJson<'a> {
     /// `agent_session.value`, non-empty.
     pub fn session(&self) -> Option<&str> {
         self.text("/agent_session/value")
+    }
+
+    /// `terminal_title_stripped`, non-empty after trimming.
+    pub fn title(&self) -> Option<&str> {
+        self.text("/terminal_title_stripped")
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
     }
 
     /// The `LivePane.agent` rule.
@@ -181,12 +211,22 @@ fn find_session(session: &str, runner: &dyn Runner) -> Result<LivePane, PaneStat
     found.ok_or(PaneStatus::Closed)
 }
 
-/// The session every listed pane reports, as the moved search reads them: a session is live
-/// when it is in the list. `None` when herdr does not answer.
-pub fn live_sessions(runner: &dyn Runner) -> Option<Vec<String>> {
+/// A session a listed pane reports, with that pane's title.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveSession {
+    pub session: String,
+    pub title: Option<String>,
+}
+
+/// The session every listed pane reports, as the moved search reads them, with the pane's
+/// title: a session is live when it is in the list. `None` when herdr does not answer.
+pub fn live_sessions(runner: &dyn Runner) -> Option<Vec<LiveSession>> {
     let mut all = Vec::new();
     walk_panes(runner, &mut |p, _| {
-        all.extend(p.session().map(String::from));
+        all.extend(p.session().map(|s| LiveSession {
+            session: s.to_string(),
+            title: p.title().map(String::from),
+        }));
         false
     })
     .ok()?;

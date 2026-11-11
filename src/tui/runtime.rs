@@ -30,8 +30,8 @@ use crate::core::board;
 use crate::core::env::Env;
 use crate::core::error::Result;
 use crate::core::log;
-use crate::core::model::{Card, CardId, HerdrPlace, NewNote, Place};
-use crate::core::session::newest_reference;
+use crate::core::model::{Card, CardId, NewNote, Place};
+use crate::core::session::{card_sessions, newest_reference, reference_place};
 use crate::core::store::{
     CreateRequest, add_todo, create, edit_columns, move_card, park, restore_card, toggle_todo,
     trash_card,
@@ -122,15 +122,7 @@ pub fn resume_place(env: &Env, board: &str, card: &Card, pick: Pick) -> Option<P
     if let Some(n) = note.filter(|n| n.at.as_ref().is_some_and(|at| at.timestamp() >= since)) {
         return Some(n.place.clone());
     }
-    Some(Place {
-        cwd: r.cwd,
-        herdr: r.pane.map(|pane| HerdrPlace {
-            pane,
-            tab: None,
-            workspace: None,
-        }),
-        session: Some(session),
-    })
+    Some(reference_place(&session, &r))
 }
 
 /// The resume key on `place` of card `id`: outside herdr, or for a place without a pane or a
@@ -370,7 +362,23 @@ impl<B: Backend> Runtime<B> {
                     let Some(card) = self.app.board.card(id) else {
                         continue;
                     };
-                    let outcome = match resume_place(&self.env, &self.app.board.name, card, pick) {
+                    let board = &self.app.board.name;
+                    // Inside herdr, two or more sessions open the session menu, live state first.
+                    let sessions = match pick {
+                        Pick::Latest(_) => card_sessions(&self.env, board, card),
+                        Pick::Note(_) => Vec::new(),
+                    };
+                    if sessions.len() > 1 && self.env.herdr_active() {
+                        let live = live_sessions(&Budget::new(&*self.parts.runner, BUDGET));
+                        self.dispatch(Input::Live(live));
+                        self.dispatch(Input::Done(Outcome::Sessions(id, sessions)));
+                        continue;
+                    }
+                    let place = match sessions.as_slice() {
+                        [one] => Some(one.place.clone()),
+                        _ => resume_place(&self.env, board, card, pick),
+                    };
+                    let outcome = match place {
                         Some(place) => {
                             run_resume(&self.env, id, &place, self.resume, &*self.parts.runner)
                         }
@@ -378,6 +386,14 @@ impl<B: Backend> Runtime<B> {
                     };
                     // Focus first, then exit: `Jumped` quits through the quit path,
                     // and `run` restores once on the way to exit 0; any other outcome never restores.
+                    if let Some(code) = self.dispatch(Input::Done(outcome)) {
+                        return Some(code);
+                    }
+                }
+                Effect::ResumePlace(id, place) => {
+                    let _ = self.draw();
+                    let outcome =
+                        run_resume(&self.env, id, &place, self.resume, &*self.parts.runner);
                     if let Some(code) = self.dispatch(Input::Done(outcome)) {
                         return Some(code);
                     }

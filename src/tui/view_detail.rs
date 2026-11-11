@@ -157,10 +157,10 @@ fn note_rows(
     count: usize,
     selected: bool,
 ) -> Vec<Line<'static>> {
-    let marker = match (&app.live, &note.place.session) {
-        (Some(live), Some(s)) if live.contains(s) => Some("live"),
-        (Some(_), Some(_)) => Some("dead"),
-        _ => None,
+    let marker = match note.place.session.as_deref().and_then(|s| app.is_live(s)) {
+        Some(true) => Some("live"),
+        Some(false) => Some("dead"),
+        None => None,
     };
     let mut rows = note_lines(note, index, count, &app.now);
     if let Some(m) = marker {

@@ -1012,6 +1012,7 @@ fn link(fx: &TuiFixture, session: &str, card: u32, pane: &str, at: &str) {
         pane: Some(pane.into()),
         cwd: Some(BILLING.into()),
         set_at: parse_stamp(at, &TimeZone::UTC).unwrap(),
+        name: None,
     };
     write_reference(&fx.env, session, &r).unwrap();
 }

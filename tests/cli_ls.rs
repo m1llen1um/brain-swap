@@ -206,6 +206,7 @@ fn ls_guess_linked_here_from_pane_hint() {
         pane: Some("w4V:p11".to_string()),
         cwd: None,
         set_at: env.now.clone(),
+        name: None,
     };
     write_reference(&env, "s1", &r).unwrap();
     let scenario = s.scenario_mut();

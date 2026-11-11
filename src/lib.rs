@@ -38,6 +38,7 @@ pub mod tui {
     pub mod view_message;
     pub mod view_modal;
     pub mod view_pick;
+    pub mod view_sessions;
     pub mod view_trash;
 
     /// What `Runtime::new` starts from.

@@ -189,7 +189,7 @@ Run `brain-swap` with no arguments. Default keys:
 
 `?` works in the board, card detail, the trash and the column editor. Its first row names the brain-swap version you run. Below it lists the keys of the view you are in: each key, what it does and its config name for rebinding, then any warnings. A row at the bottom of each view shows its keys with a word each, the most used first and as many as fit the width, and `? help` at the right; `hint_line = false` hides it (see [Configuration](#configuration)).
 
-Menus, prompts, messages and help open in a box in the middle of the screen, over the view you opened them from, which stays in sight, dimmed. In a list menu (switch board, the column menus, the resume menu and the URL list) rows 1 to 9 show their number: pressing it picks that row at once, as moving there and pressing `enter` does. The template menu has no numbers; it uses each template's letter.
+Menus, prompts, messages and help open in a box in the middle of the screen, over the view you opened them from, which stays in sight, dimmed. In a list menu (switch board, the column menus, the session menu, the resume menu and the URL list) rows 1 to 9 show their number: pressing it picks that row at once, as moving there and pressing `enter` does. The template menu has no numbers; it uses each template's letter.
 
 ### Card detail
 
@@ -210,7 +210,11 @@ The note shown is the selected note of the timeline while the timeline has focus
 
 ### Resuming a session
 
-`r` acts on the card's latest session: the one in its latest note with a place, or the session last linked to the card by `/bs-card`, `/bs-link` or `/bs-park` when that link is newer. So `r` reaches a session right after `/bs-card` or `/bs-link`, before any park. In card detail it acts the same on the latest note, and on the selected note when the timeline has focus. The note or link must come from a Claude Code session inside herdr, which records the session and its pane; otherwise `r` says `no session to resume`, and with neither a note nor a link, `no note yet`. Outside herdr it prints `not in herdr` and the folder.
+A card's sessions are every Claude Code session that parked a note on it, and every session whose last `/bs-card`, `/bs-link` or `/bs-park` named it. So `r` reaches a session right after `/bs-card` or `/bs-link`, before any park. A session that only linked the card drops off once it links or parks another card.
+
+With one session, `r` acts on it at once. With two or more, `r` opens a menu of them, the most recently active first and selected, and numbered: press a number, or pick a row with `j` `k` and `enter`; `esc` closes it. Each row shows the session's name, `live` or `dead`, its pane, `parked` or `linked` with the age, the folder, and below it the `Next:` of that session's latest note on the card. The name is the herdr pane's title: Claude Code sets it to the `/rename` name, or else to its own title for the conversation. A live session shows its pane's current title; a dead one shows the title saved at its last `/bs-card`, `/bs-link` or `/bs-park` inside herdr; with neither, the first 8 characters of the session ID.
+
+In card detail `r` acts the same, and on the selected note when the timeline has focus. The note or link must come from a Claude Code session inside herdr, which records the session and its pane; otherwise `r` says `no session to resume`, and with neither a note nor a link, `no note yet`. Outside herdr it prints `not in herdr` and the folder.
 
 When a herdr pane runs the session, `r` focuses that pane and the board closes. herdr sees the session through its Claude integration (`herdr integration install claude`).
 

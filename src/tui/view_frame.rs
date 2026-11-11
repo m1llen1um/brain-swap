@@ -8,7 +8,8 @@ use ratatui::widgets::Paragraph;
 use super::app::{App, Detail, Mode};
 use super::view_modal::{self, Modal};
 use super::{
-    view_board, view_columns, view_detail, view_help, view_message, view_pick, view_trash,
+    view_board, view_columns, view_detail, view_help, view_message, view_pick, view_sessions,
+    view_trash,
 };
 use crate::core::keys::KeyContext;
 
@@ -37,6 +38,7 @@ fn view(mode: &Mode) -> Option<View<'_>> {
         | Mode::ResumeMenu { back, .. }
         | Mode::TodoInput { back, .. }
         | Mode::ParkForm { back, .. }
+        | Mode::SessionMenu { back, .. }
         | Mode::UrlPick { back, .. } => view(back),
         Mode::ConfigError(_) => None,
     }
@@ -56,6 +58,7 @@ fn modal(app: &App, screen: Rect) -> Option<Modal> {
         Mode::DeleteConfirm { .. } => view_trash::delete(app),
         Mode::ColumnMenu { .. } => view_pick::columns(app),
         Mode::ResumeMenu { .. } => view_pick::resume(app),
+        Mode::SessionMenu { .. } => view_sessions::menu(app, view_modal::text_width(screen)),
         Mode::ColumnName { .. } => view_columns::name(app),
         Mode::Message { text, .. } | Mode::ConfigError(text) => {
             view_message::modal(text, view_modal::text_width(screen))

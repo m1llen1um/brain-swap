@@ -183,6 +183,8 @@ pub struct SessionRef {
     pub pane: Option<String>,
     pub cwd: Option<PathBuf>,
     pub set_at: Stamp,
+    /// The herdr pane's title when the reference was set: the session's name.
+    pub name: Option<String>,
 }
 
 #[cfg(test)]

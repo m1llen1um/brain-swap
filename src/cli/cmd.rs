@@ -113,6 +113,25 @@ pub fn resolve_session(
     (session, r.warnings)
 }
 
+/// As `resolve_session`, plus the herdr pane's title, the session's name: one `pane get` at
+/// most inside herdr, none outside it.
+fn session_and_name(
+    env: &Env,
+    flag: Option<&str>,
+    runner: &dyn Runner,
+) -> (Option<String>, Vec<String>, Option<String>) {
+    use crate::core::session::{IdCheck, check_id, resolve};
+    let r = resolve(flag, env);
+    match r.session {
+        Some(s) => (Some(s), r.warnings, herdr::pane_title(env, runner)),
+        None => {
+            let info = herdr::pane_info(env, runner).unwrap_or_default();
+            let session = info.session.filter(|s| check_id(s) == IdCheck::Valid);
+            (session, r.warnings, info.title)
+        }
+    }
+}
+
 /// Dispatches one subcommand and returns its exit code.
 pub fn run(env: &mut Env, cli: Cli) -> i32 {
     let mut out = Out::new(cli.json);
@@ -140,7 +159,7 @@ pub fn run(env: &mut Env, cli: Cli) -> i32 {
         }) => {
             let ctx = ctx.expect("loaded above");
             let runner = ProcessRunner::new(env);
-            let (session, warnings) = resolve_session(env, session.as_deref(), &runner);
+            let (session, warnings, name) = session_and_name(env, session.as_deref(), &runner);
             warnings.iter().for_each(|w| out.warn(w));
             let names = (cli.board.as_deref(), template.as_deref(), column.as_deref());
             match new(env, &ctx, &title.join(" "), names, body.is_some(), &mut out) {
@@ -149,14 +168,8 @@ pub fn run(env: &mut Env, cli: Cli) -> i32 {
                     for w in board.warnings.iter().chain(&created.warnings) {
                         out.warn(w);
                     }
-                    set_reference(
-                        env,
-                        session.as_deref(),
-                        card.id,
-                        &board.name,
-                        &runner,
-                        &mut out,
-                    );
+                    let at = (card.id, board.name.as_str());
+                    set_reference(env, session.as_deref(), at, name, &runner, &mut out);
                     #[derive(serde::Serialize)]
                     struct Body<'a> {
                         card: out::CardJson<'a>,
@@ -329,7 +342,7 @@ pub fn run(env: &mut Env, cli: Cli) -> i32 {
         }) => {
             let ctx = ctx.expect("loaded above");
             let runner = ProcessRunner::new(env);
-            let (session, warnings) = resolve_session(env, session.as_deref(), &runner);
+            let (session, warnings, name) = session_and_name(env, session.as_deref(), &runner);
             warnings.iter().for_each(|w| out.warn(w));
             // The reference counts while its board is configured and holds its card.
             let target = match flag {
@@ -366,8 +379,8 @@ pub fn run(env: &mut Env, cli: Cli) -> i32 {
                         out.warn(w);
                     }
                     if flag.is_some() {
-                        let s = session.as_deref();
-                        set_reference(env, s, card.id, &board.name, &runner, &mut out);
+                        let (s, at) = (session.as_deref(), (card.id, board.name.as_str()));
+                        set_reference(env, s, at, name, &runner, &mut out);
                     }
                     #[derive(serde::Serialize)]
                     struct Body<'a> {
@@ -801,12 +814,12 @@ fn link(env: &Env, ctx: &Ctx, id: CardId, flag: Option<&str>, out: &mut Out) -> 
     };
     board.warnings.iter().for_each(|w| out.warn(w));
     let runner = ProcessRunner::new(env);
-    let (session, warnings) = resolve_session(env, flag, &runner);
+    let (session, warnings, name) = session_and_name(env, flag, &runner);
     warnings.iter().for_each(|w| out.warn(w));
     let Some(session) = session else {
         return out.error(&Error::InvalidInput("no session".into()));
     };
-    set_reference(env, Some(&session), id, &board.name, &runner, out);
+    set_reference(env, Some(&session), (id, &board.name), name, &runner, out);
     #[derive(serde::Serialize)]
     struct Body<'a> {
         card: out::CardJson<'a>,
@@ -822,13 +835,13 @@ fn link(env: &Env, ctx: &Ctx, id: CardId, flag: Option<&str>, out: &mut Out) -> 
     0
 }
 
-/// With a session, writes its reference (and inside herdr the pane hint)
+/// With a session, writes its reference with `name` (and inside herdr the pane hint)
 /// through `core::session`; a failed write is a warning, the command already succeeded.
 fn set_reference(
     env: &Env,
     session: Option<&str>,
-    card: CardId,
-    board: &str,
+    (card, board): (CardId, &str),
+    name: Option<String>,
     runner: &dyn Runner,
     out: &mut Out,
 ) {
@@ -839,6 +852,7 @@ fn set_reference(
         pane: herdr::capture(env, runner).map(|h| h.pane),
         cwd: Some(env.cwd.clone()),
         set_at: env.now.clone(),
+        name,
     };
     if let Err(e) = write_reference(env, session, &r) {
         out.warn(&e.to_string());

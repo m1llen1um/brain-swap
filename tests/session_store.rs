@@ -119,6 +119,7 @@ fn sref(card: &str, pane: Option<&str>, cwd: Option<&str>) -> SessionRef {
         pane: pane.map(str::to_string),
         cwd: cwd.map(PathBuf::from),
         set_at: parse_stamp(NOW, &TimeZone::UTC).unwrap(),
+        name: None,
     }
 }
 

@@ -494,6 +494,7 @@ fn linked_env(home: &Path) -> Env {
         pane: Some("w4V:p9".to_string()),
         cwd: None,
         set_at: env.now.clone(),
+        name: None,
     };
     write_reference(&env, "old", &r).unwrap();
     env
@@ -583,6 +584,7 @@ fn new_session_finds_previous_card_linked_here() {
         pane: Some("w4V:p11".to_string()),
         cwd: None,
         set_at: env.now.clone(),
+        name: None,
     };
     write_reference(&env, "old", &r).unwrap();
     assert_eq!(read_reference(&env, "new"), None);

@@ -39,6 +39,7 @@ fn refer(s: &mut Sandbox, session: &str, card: &str, board: &str) {
         pane: None,
         cwd: None,
         set_at: env.now.clone(),
+        name: None,
     };
     write_reference(&env, session, &r).unwrap();
 }
