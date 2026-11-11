@@ -9,7 +9,6 @@ expression: text
 │                                     │ │                                      │ │                                     │
 │                                     │ │                                      │ │                                     │
 │                                     │ │                                      │ │                                     │
-│                                     │ │                                      │ │                                     │
 │                                ┌───────────────────────────────────────────────────┐                                 │
 │                                │ help  brain-swap <v>                              │                                 │
 │                                │ k, up     select card above          up           │                                 │
@@ -27,6 +26,7 @@ expression: text
 │                                │ t         open trash                 trash        │                                 │
 │                                │ c         edit columns               columns      │                                 │
 │                                │ v         show or hide the preview   preview      │                                 │
+│                                │ z         fold or unfold the column  fold         │                                 │
 │                                │ ?         this help                  help         │                                 │
 │                                │ q, esc    quit                       quit         │                                 │
 │                                │                                                   │                                 │
@@ -40,4 +40,4 @@ expression: text
 ╭ Latest note  W-11 ───────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ no note yet                                                                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  v preview  k up  j down         ? help
+ o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  v preview  z fold  k up         ? help

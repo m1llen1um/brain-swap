@@ -1,5 +1,6 @@
 //! TUI state machine: pure, no I/O.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -50,6 +51,8 @@ pub struct App {
     pub preview: bool,
     /// The sessions of the card the preview pane shows, newest first.
     pub board_sessions: Option<(CardId, Vec<CardSession>)>,
+    /// The folded columns of each board, by board and column name.
+    pub folds: BTreeMap<String, Vec<String>>,
 }
 
 /// `column` indexes the board's columns.
@@ -364,8 +367,8 @@ pub enum Effect {
     Columns(ColumnOp),
     /// Asks herdr once which sessions are live, for card detail's and the preview's markers.
     LoadLive,
-    /// Saves whether the board shows the preview, for the next start.
-    SavePreview(bool),
+    /// Saves the preview choice and the folded columns, for the next start.
+    SaveState,
     /// Flips todo item `.1` of the card, which must still read `.2`.
     Toggle(CardId, usize, String),
     AddTodo(CardId, String),
@@ -397,6 +400,7 @@ impl App {
             size: (80, 24),
             preview: false,
             board_sessions: None,
+            folds: BTreeMap::new(),
         }
     }
 
@@ -433,6 +437,23 @@ impl App {
             .and_then(|l| l.title.as_deref())
     }
 
+    /// Whether column `i` of the board is folded.
+    pub fn is_folded(&self, i: usize) -> bool {
+        let Some(name) = self.board.meta.columns.get(i) else {
+            return false;
+        };
+        self.folds
+            .get(&self.board.name)
+            .is_some_and(|f| f.contains(name))
+    }
+
+    /// For each column of the board, whether it is folded.
+    pub fn folded(&self) -> Vec<bool> {
+        (0..self.board.meta.columns.len())
+            .map(|i| self.is_folded(i))
+            .collect()
+    }
+
     pub fn selected_card(&self) -> Option<&Card> {
         self.board
             .cards
@@ -465,22 +486,36 @@ pub fn stray_menus(board: &Board) -> Mode {
 
 /// The open card of newest activity and its column, else column 0.
 pub fn initial_selection(board: &Board) -> Selection {
+    initial_selection_folded(board, &[])
+}
+
+/// As `initial_selection`, among the columns `folded` leaves unfolded: the open card of newest
+/// activity, else the first unfolded column, else the first column with no card.
+pub fn initial_selection_folded(board: &Board, folded: &[bool]) -> Selection {
+    let shut = |i: usize| folded.get(i).copied().unwrap_or(false);
+    let column_of = |id: CardId| {
+        (0..board.meta.columns.len()).find(|&i| board.cards_in(i).iter().any(|c| c.id == id))
+    };
     let newest = board
         .open_cards()
         .into_iter()
+        .filter(|c| column_of(c.id).is_some_and(|i| !shut(i)))
         .max_by_key(|c| (c.activity().map(|s| s.timestamp()), c.id.number));
-    let Some(card) = newest else {
+    if let Some(card) = newest {
         return Selection {
-            column: 0,
-            card: board.cards_in(0).first().map(|c| c.id),
+            column: column_of(card.id).unwrap_or(0),
+            card: Some(card.id),
         };
-    };
-    let column = (0..board.meta.columns.len())
-        .find(|&i| board.cards_in(i).iter().any(|c| c.id == card.id))
-        .unwrap_or(0);
-    Selection {
-        column,
-        card: Some(card.id),
+    }
+    match (0..board.meta.columns.len()).find(|&i| !shut(i)) {
+        Some(column) => Selection {
+            column,
+            card: board.cards_in(column).first().map(|c| c.id),
+        },
+        None => Selection {
+            column: 0,
+            card: None,
+        },
     }
 }
 
@@ -634,8 +669,8 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
         }
         // Another board, after `LoadBoard`: the start selection.
         Input::Reloaded(board) => {
-            app.sel = initial_selection(&board);
             app.board = board;
+            app.sel = initial_selection_folded(&app.board, &app.folded());
             app.mode = Mode::Board;
             return Vec::new();
         }
@@ -650,9 +685,10 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             if let Some(column) = (0..app.board.meta.columns.len())
                 .find(|&i| app.board.cards_in(i).iter().any(|c| c.id == id))
             {
+                // A folded column takes the focus with no card selected.
                 app.sel = Selection {
                     column,
-                    card: Some(id),
+                    card: (!app.is_folded(column)).then_some(id),
                 };
             }
             return Vec::new();
@@ -745,8 +781,8 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
         (Mode::Board, Some(Action::Preview)) => {
             app.preview = !app.preview;
             match app.preview {
-                true => vec![Effect::SavePreview(true), Effect::LoadLive],
-                false => vec![Effect::SavePreview(false)],
+                true => vec![Effect::SaveState, Effect::LoadLive],
+                false => vec![Effect::SaveState],
             }
         }
         (Mode::Board, Some(Action::New)) => {
@@ -922,6 +958,10 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             None => Vec::new(),
         },
         // Same row in the target column, clamped to its last card; nothing wraps.
+        // A folded column has no cards to move between.
+        (Mode::Board, Some(Action::Up | Action::Down)) if app.is_folded(app.sel.column) => {
+            Vec::new()
+        }
         (Mode::Board, Some(a @ (Action::Up | Action::Down | Action::Left | Action::Right))) => {
             let (b, col) = (&app.board, app.sel.column);
             let row = b
@@ -937,11 +977,29 @@ pub fn update(app: &mut App, input: Input) -> Vec<Effect> {
             };
             let cards = b.cards_in(column);
             let card = cards.get(row.min(cards.len().saturating_sub(1)));
-            app.sel = Selection {
-                column,
-                card: card.map(|c| c.id),
-            };
+            let card = card.map(|c| c.id).filter(|_| !app.is_folded(column));
+            app.sel = Selection { column, card };
             Vec::new()
+        }
+        // Folding keeps the focus with no card; unfolding selects the column's first card.
+        (Mode::Board, Some(Action::Fold)) => {
+            let column = app.sel.column;
+            let Some(name) = app.board.meta.columns.get(column).cloned() else {
+                return Vec::new();
+            };
+            let folded = app.folds.entry(app.board.name.clone()).or_default();
+            match folded.iter().position(|c| *c == name) {
+                Some(at) => {
+                    folded.remove(at);
+                    app.sel.card = app.board.cards_in(column).first().map(|c| c.id);
+                }
+                None => {
+                    folded.push(name);
+                    app.sel.card = None;
+                }
+            }
+            app.folds.retain(|_, f| !f.is_empty());
+            vec![Effect::SaveState]
         }
         (Mode::Board, Some(a @ (Action::MoveLeft | Action::MoveRight))) => app
             .selected_card()

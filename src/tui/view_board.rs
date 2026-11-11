@@ -35,6 +35,43 @@ const ACCENT: Color = Color::Cyan;
 const MUTED: Color = Color::DarkGray;
 const LABEL: Color = Color::Yellow;
 
+/// Width of a folded column's bar.
+pub const FOLDED_WIDTH: u16 = 3;
+
+/// The columns drawn at `width`, a window around `focused` when not all fit; `folded` marks the
+/// folded ones, counted at their bar's width instead of `MIN_COLUMN_WIDTH`.
+pub fn shown_columns(folded: &[bool], focused: usize, width: u16) -> Range<usize> {
+    if !folded.contains(&true) {
+        return visible_columns(folded.len(), focused, width);
+    }
+    // Each column with the one-column gap after it; the last one needs no gap.
+    let need = |i: usize| {
+        1 + if folded[i] {
+            FOLDED_WIDTH
+        } else {
+            MIN_COLUMN_WIDTH
+        }
+    };
+    let budget = width.saturating_add(1);
+    let (mut start, mut end, mut used) = (focused, focused + 1, need(focused));
+    loop {
+        let mut grew = false;
+        if end < folded.len() && used + need(end) <= budget {
+            used += need(end);
+            end += 1;
+            grew = true;
+        }
+        if start > 0 && used + need(start - 1) <= budget {
+            used += need(start - 1);
+            start -= 1;
+            grew = true;
+        }
+        if !grew {
+            return start..end;
+        }
+    }
+}
+
 /// The columns drawn at `width`, a window around `focused` when not all fit.
 pub fn visible_columns(count: usize, focused: usize, width: u16) -> Range<usize> {
     let fit = ((width.saturating_sub(1) / MIN_COLUMN_WIDTH).max(1) as usize).min(count);
@@ -157,13 +194,24 @@ fn header(frame: &mut Frame, area: Rect, app: &App) {
 fn columns(frame: &mut Frame, area: Rect, app: &App, gap: bool) {
     let board = &app.board;
     let names = &board.meta.columns;
-    let shown = visible_columns(names.len(), app.sel.column, area.width);
-    let constraints = vec![Constraint::Fill(1); shown.len()];
+    let folded = app.folded();
+    let shown = shown_columns(&folded, app.sel.column, area.width);
+    let constraints: Vec<Constraint> = shown
+        .clone()
+        .map(|i| match folded[i] {
+            true => Constraint::Length(FOLDED_WIDTH),
+            false => Constraint::Fill(1),
+        })
+        .collect();
     let boxes = Layout::horizontal(constraints).spacing(1).split(area);
     let per_card = 2 + usize::from(gap);
     for (k, i) in shown.enumerate() {
         let cards = board.cards_in(i);
         let focused = i == app.sel.column;
+        if folded[i] {
+            bar(frame, boxes[k], &names[i], cards.len(), focused);
+            continue;
+        }
         let (border, name) = match focused {
             true => (
                 Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
@@ -201,6 +249,33 @@ fn columns(frame: &mut Frame, area: Rect, app: &App, gap: bool) {
         }
         frame.render_widget(Paragraph::new(lines).block(block), boxes[k]);
     }
+}
+
+/// A folded column: its name one letter per row, a blank row, then its count one digit per
+/// row, in a box three columns wide; bright with a cyan name when it has the focus.
+fn bar(frame: &mut Frame, area: Rect, name: &str, count: usize, focused: bool) {
+    let (border, letters) = match focused {
+        true => (
+            Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
+            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+        ),
+        false => (muted(), bold()),
+    };
+    let mut lines: Vec<Line> = name
+        .chars()
+        .map(|c| Line::styled(c.to_string(), letters))
+        .collect();
+    lines.push(Line::default());
+    lines.extend(
+        count
+            .to_string()
+            .chars()
+            .map(|c| Line::styled(c.to_string(), muted())),
+    );
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(border);
+    frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
 /// A card's rows, `width` wide: the ID in cyan and the title, then the age in yellow and the

@@ -111,6 +111,7 @@ fn board_cheatsheet_lists_board_actions_then_help_and_quit() {
             " t         open trash                 trash",
             " c         edit columns               columns",
             " v         show or hide the preview   preview",
+            " z         fold or unfold the column  fold",
             " ?         this help                  help",
             " q, esc    quit                       quit",
         ]
@@ -270,7 +271,7 @@ fn hint_row_shows_the_most_used_keys_first_with_help_at_the_right() {
             Mode::Board,
             120,
             40,
-            " o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  v preview  k up  j down         ? help",
+            " o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  v preview  z fold  k up         ? help",
         ),
         (
             views()[1].clone(),

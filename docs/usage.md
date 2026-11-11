@@ -164,6 +164,8 @@ Run `brain-swap` with no arguments. The top row names the board, its folder and 
 
 `v` shows the preview pane on the right instead: the selected card's title, ID, column and template, its latest note, its todo items and its sessions, as card detail's Sessions box lists them. It follows the selection. While it shows, the bottom note box is gone. Under 100 columns the pane does not fit and the board keeps the bottom note box. brain-swap remembers whether the preview was on and starts that way next time. Inside herdr it asks once, when the pane appears, which sessions are live.
 
+`z` folds the focused column into a bar three columns wide with its name written top to bottom and its card count, so a long column such as Done stays out of the way; the other columns share the width. `z` on a folded column unfolds it and selects its first card. `h` `l` still stop on a folded column, with no card selected, so card keys do nothing there; a card moved into it with `H` `L` disappears into the bar. brain-swap remembers each board's folded columns and starts with them folded, on the newest card of an unfolded column.
+
 Default keys:
 
 | Key | Board | Card detail |
@@ -179,6 +181,7 @@ Default keys:
 | `c` | edit the board's columns | |
 | `b` | switch board | |
 | `v` | show or hide the preview pane | |
+| `z` | fold or unfold the focused column | |
 | `tab` `shift+tab` | | select the next or previous section |
 | `m` | | move the card to a column |
 | `space` | | tick or untick the selected todo item |

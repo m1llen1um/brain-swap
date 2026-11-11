@@ -49,7 +49,7 @@ fn ts7_1_failed_texts_are_shown_verbatim() {
 #[test]
 fn ts7_1_key_press_clears_status() {
     let mut app = hello();
-    assert!(press(&mut app, &["z"]).is_empty());
+    assert!(press(&mut app, &["x"]).is_empty());
     assert_eq!(app.status, None);
 }
 

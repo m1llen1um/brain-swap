@@ -27,6 +27,7 @@ pub fn label(ctx: KeyContext, action: Action) -> Option<(&'static str, &'static 
         (K::Board, Trash) => ("trash", "open trash"),
         (K::Board, Columns) => ("columns", "edit columns"),
         (K::Board, Preview) => ("preview", "show or hide the preview"),
+        (K::Board, Fold) => ("fold", "fold or unfold the column"),
         (K::Board, Quit) => ("quit", "quit"),
         (K::Detail, Up) => ("up", "up in section"),
         (K::Detail, Down) => ("down", "down in section"),
@@ -80,6 +81,7 @@ fn hint_first(ctx: KeyContext) -> &'static [Action] {
             Quit,
             Columns,
             Preview,
+            Fold,
         ],
         KeyContext::Detail => &[
             Resume,

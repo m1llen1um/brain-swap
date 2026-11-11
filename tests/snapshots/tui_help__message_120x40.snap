@@ -40,4 +40,4 @@ expression: text
 ╭ Latest note  W-11 ───────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ no note yet                                                                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  v preview  k up  j down         ? help
+ o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  v preview  z fold  k up         ? help

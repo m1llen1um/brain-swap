@@ -446,9 +446,13 @@ impl<B: Backend> Runtime<B> {
                     let _ = self.draw();
                     self.load_live();
                 }
-                // A failed write only loses the choice for the next start.
-                Effect::SavePreview(on) => {
-                    let _ = write_preview(&self.env, on);
+                // A failed write only loses the choices for the next start.
+                Effect::SaveState => {
+                    let state = TuiState {
+                        preview: self.app.preview,
+                        folded: self.app.folds.clone(),
+                    };
+                    let _ = write_state(&self.env, &state);
                 }
                 Effect::Toggle(id, index, text) => {
                     let b = &self.app.board;
@@ -605,22 +609,36 @@ fn tui_state(env: &Env) -> std::path::PathBuf {
     env.state_dir().join("tui.toml")
 }
 
-/// Whether the board showed the preview when last left; false for a missing or unreadable file.
-pub fn read_preview(env: &Env) -> bool {
-    let Ok(text) = fs::read_to_string(tui_state(env)) else {
-        return false;
-    };
-    let table: Option<toml::Table> = toml::from_str(&text).ok();
-    table
-        .and_then(|t| t.get("preview").and_then(toml::Value::as_bool))
-        .unwrap_or(false)
+/// What the TUI remembers between starts: the preview choice and each board's folded columns.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TuiState {
+    #[serde(default)]
+    pub preview: bool,
+    /// Board name to its folded column names.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub folded: std::collections::BTreeMap<String, Vec<String>>,
 }
 
-/// Saves whether the board shows the preview.
-pub fn write_preview(env: &Env, on: bool) -> io::Result<()> {
+/// The remembered state; the defaults (preview off, nothing folded) for a missing or unreadable
+/// file.
+pub fn read_state(env: &Env) -> TuiState {
+    fs::read_to_string(tui_state(env))
+        .ok()
+        .and_then(|text| toml::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// Saves the state for the next start.
+pub fn write_state(env: &Env, state: &TuiState) -> io::Result<()> {
     let path = tui_state(env);
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    fs::write(path, format!("preview = {on}\n"))
+    let text = toml::to_string(state).map_err(|e| io::Error::other(e.to_string()))?;
+    fs::write(path, text)
+}
+
+/// Whether the board showed the preview when last left; false for a missing or unreadable file.
+pub fn read_preview(env: &Env) -> bool {
+    read_state(env).preview
 }

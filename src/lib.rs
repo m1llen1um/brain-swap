@@ -106,7 +106,10 @@ pub mod tui {
         app.templates = templates.iter().map(|t| (t.name.clone(), t.key)).collect();
         app.boards = config.boards.clone();
         app.hint_line = config.hint_line;
-        app.preview = runtime::read_preview(env);
+        let state = runtime::read_state(env);
+        app.preview = state.preview;
+        app.folds = state.folded;
+        app.sel = app::initial_selection_folded(&app.board, &app.folded());
         app.warnings = loaded
             .warnings
             .into_iter()

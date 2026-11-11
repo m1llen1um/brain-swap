@@ -9,7 +9,7 @@ use brain_swap::core::env::Env;
 use brain_swap::core::keys::KeyMap;
 use brain_swap::core::model::CardId;
 use brain_swap::tui::app::{App, Effect, Input, Selection};
-use brain_swap::tui::runtime::{Runtime, read_preview, write_preview};
+use brain_swap::tui::runtime::{Runtime, TuiState, read_preview, write_state};
 use brain_swap::tui::{Prepared, TuiStart, prepare};
 use common::tui::{
     Desk, FakeGuard, NoLauncher, TuiFixture, fake_runtime_desk, key, press, render, rows,
@@ -71,7 +71,7 @@ fn v_shows_the_preview_and_asks_to_save_it_and_probe_herdr() {
     let mut app = w12(&fx);
     assert_eq!(
         press(&mut app, &["v"]),
-        [Effect::SavePreview(true), Effect::LoadLive]
+        [Effect::SaveState, Effect::LoadLive]
     );
     assert!(app.preview);
     let rows = screen(&app, 120, 40);
@@ -97,7 +97,7 @@ fn v_again_hides_the_preview() {
     let fx = TuiFixture::new(Some("work_example"));
     let mut app = w12(&fx);
     press(&mut app, &["v"]);
-    assert_eq!(press(&mut app, &["v"]), [Effect::SavePreview(false)]);
+    assert_eq!(press(&mut app, &["v"]), [Effect::SaveState]);
     assert!(!app.preview);
     let rows = screen(&app, 120, 40);
     assert!(
@@ -145,11 +145,18 @@ fn a_card_without_a_note_says_no_note_yet_in_the_pane() {
     assert!(text.contains("no note yet"), "{text}");
 }
 
+fn on() -> TuiState {
+    TuiState {
+        preview: true,
+        ..TuiState::default()
+    }
+}
+
 #[test]
 fn the_choice_is_saved_and_read_back() {
     let fx = TuiFixture::new(Some("work_example"));
     assert!(!read_preview(&fx.env), "no file means off");
-    write_preview(&fx.env, true).unwrap();
+    write_state(&fx.env, &on()).unwrap();
     assert!(read_preview(&fx.env));
     let mut env = fx.env.clone();
     let start = TuiStart {
@@ -157,7 +164,7 @@ fn the_choice_is_saved_and_read_back() {
         board: None,
     };
     assert!(prepare(&mut env, start).unwrap().app.preview);
-    write_preview(&fx.env, false).unwrap();
+    write_state(&fx.env, &TuiState::default()).unwrap();
     assert!(!read_preview(&fx.env));
 }
 

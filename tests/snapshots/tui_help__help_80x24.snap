@@ -19,9 +19,9 @@ expression: text
 │            │ t         open trash                 trash        │             │
 │            │ c         edit columns               columns      │             │
 │            │ v         show or hide the preview   preview      │             │
-│            │ ?         this help                  help         │             │
-╰────────────│ q, esc    quit                       quit         │─────────────╯
-╭ Latest note│                                                   │─────────────╮
-│ no note yet│ warnings:                                         │             │
-╰────────────│ config: unknown key 'colour'                      │─────────────╯
+│            │ z         fold or unfold the column  fold         │             │
+╰────────────│ ?         this help                  help         │─────────────╯
+╭ Latest note│ q, esc    quit                       quit         │─────────────╮
+│ no note yet│                                                   │             │
+╰────────────│ warnings:                                         │─────────────╯
  o open  r re└───────────────────────────────────────────────────┘it     ? help

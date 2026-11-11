@@ -40,4 +40,4 @@ expression: text
 │ Next       open the MR, ask the DBA for the v13 deploy list                                                          │
 │ Watch out  nothing new                                                                                               │
 ╰────────────────────────────────────────────────────── /home/smilen/Work/ati.billing · pane w4V:p9 · session 55583127 ╯
- o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  v preview  k up  j down         ? help
+ o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  v preview  z fold  k up         ? help

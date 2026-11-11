@@ -144,6 +144,7 @@ pub enum Action {
     Trash,
     Columns,
     Preview,
+    Fold,
     ColumnUp,
     ColumnDown,
     Add,
@@ -181,7 +182,7 @@ pub struct KeyMap(Vec<Vec<Binding>>);
 
 use Action::*;
 
-const ACTIONS: [(Action, &str, &[&str]); 33] = [
+const ACTIONS: [(Action, &str, &[&str]); 34] = [
     (Up, "up", &["k", "up"]),
     (Down, "down", &["j", "down"]),
     (Left, "left", &["h", "left"]),
@@ -197,6 +198,7 @@ const ACTIONS: [(Action, &str, &[&str]); 33] = [
     (Trash, "trash", &["t"]),
     (Columns, "columns", &["c"]),
     (Preview, "preview", &["v"]),
+    (Fold, "fold", &["z"]),
     (ColumnUp, "column_up", &["K"]),
     (ColumnDown, "column_down", &["J"]),
     (Add, "add", &["a"]),
@@ -263,6 +265,7 @@ impl KeyContext {
                 Trash,
                 Columns,
                 Preview,
+                Fold,
                 Help,
                 Quit,
             ],
