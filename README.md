@@ -4,7 +4,7 @@
 
 Three agents running. You return to one and reread the scrollback: what was I doing, what's next, what was the catch? That is slow, effortful System 2 in Daniel Kahneman's *Thinking, Fast and Slow*. Recognising your own note is fast System 1. brain-swap makes the swap: park three lines when you leave, read them first when you return.
 
-![brain-swap: create a card, park a note, switch agents, open the board, jump back, read the note](docs/demo/brain-swap.gif)
+![brain-swap: create a card, park a note, switch agents, open the board, preview and open the card, jump back, read the note](docs/demo/brain-swap.gif)
 
 - Boards are plain markdown folders you own (e.g. work, home, personal).
 - Vim-like keys, every binding configurable.

@@ -30,7 +30,7 @@ note() {
 }
 
 card D-14 Todo Feature "export the board as CSV" "20 min"
-card D-13 Todo Bug "flaky login test on CI" "2 hours"
+card D-13 Todo Bug "flaky login test on CI: the session cookie expires before the redirect finishes" "2 hours"
 
 card D-12 Doing Feature "migrate invoices to v13" "3 hours"
 note D-12 "2 hours" "switched InvoiceRepository to v13, unit tests green" \
