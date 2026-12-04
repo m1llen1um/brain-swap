@@ -117,29 +117,133 @@ fn the_selected_card_rows_are_reversed_inside_their_box() {
     let right = col_of(&buf, 1, "╭ Done") - 4;
     for y in 0..24 {
         for x in 0..80 {
-            let inside = (2..=3).contains(&y) && (x0..=right).contains(&x);
+            let inside = (2..=4).contains(&y) && (x0..=right).contains(&x);
             let reversed = buf[(x, y)].modifier.contains(Modifier::REVERSED);
             assert_eq!(reversed, inside, "cell ({x}, {y})");
         }
     }
 }
 
+/// The text inside column box `k` (0 for the leftmost) on each row between its borders, the
+/// padding removed and trailing blanks trimmed.
+fn box_rows(rows: &[String], k: usize) -> Vec<String> {
+    rows[2..]
+        .iter()
+        .take_while(|r| !r.starts_with('╰'))
+        .map(|r| {
+            let t = r.split('│').nth(1 + 2 * k).unwrap_or_default();
+            t.strip_prefix(' ').unwrap_or(t).trim_end().to_string()
+        })
+        .collect()
+}
+
+/// `card <id>` with one note, its title made `title`.
+fn retitle(fx: &TuiFixture, id: &str, title: &str) {
+    let path = fx.board_dir.join(format!("{id}.md"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        text.replacen(&format!("# card {id}\n"), &format!("# {title}\n"), 1),
+    )
+    .unwrap();
+}
+
 #[test]
-fn text_is_cut_at_the_box_width_with_an_ellipsis() {
+fn a_long_title_wraps_under_itself() {
     let rows = rows(&render(&app("work_example"), 80, 24));
-    let todo: String = rows[2].chars().take_while(|&c| c != '╭').collect();
-    let todo = todo.split('│').nth(1).unwrap().trim();
-    let rest = todo
-        .strip_prefix("W-11 ")
-        .unwrap()
-        .strip_suffix('…')
-        .unwrap();
-    assert!(!rest.is_empty(), "{todo}");
-    assert!(
-        "invoice PDF shows the wrong VAT".starts_with(rest),
-        "{todo}"
+    let todo = box_rows(&rows, 0);
+    assert_eq!(
+        todo[..3],
+        ["W-11 invoice PDF shows", "     the wrong VAT", "  no note"],
+        "{rows:#?}"
     );
     assert!(rows.iter().all(|r| r.chars().count() <= 80));
+}
+
+#[test]
+fn a_title_past_three_rows_is_cut_with_an_ellipsis() {
+    let fx = TuiFixture::new(Some("work_example"));
+    let title = "Разобраться, почему отчёт по переплатам за ноябрь расходится с выгрузкой из 1С \
+                 на несколько копеек у каждой десятой фирмы";
+    write_card(
+        &fx.board_dir,
+        "W-21",
+        "Todo",
+        "2026-10-08T09:00:00+03:00",
+        &[],
+    );
+    retitle(&fx, "W-21", title);
+    let rows = rows(&render(&fx.app(), 120, 40));
+    let todo = box_rows(&rows, 0);
+    let i = todo
+        .iter()
+        .position(|r| r.starts_with("W-21 "))
+        .unwrap_or_else(|| panic!("{rows:#?}"));
+    for r in &todo[i + 1..i + 3] {
+        assert!(
+            r.starts_with("     ") && !r[5..].starts_with(' '),
+            "{rows:#?}"
+        );
+    }
+    assert!(todo[i + 2].ends_with('…'), "{rows:#?}");
+    assert_eq!(todo[i + 3], "  no note", "{rows:#?}");
+    let shown = [
+        &todo[i][5..],
+        todo[i + 1].trim(),
+        todo[i + 2].trim().trim_end_matches('…'),
+    ]
+    .join(" ");
+    assert!(title.starts_with(&shown), "{shown:?}");
+}
+
+#[test]
+fn columns_show_whole_cards_and_scroll_to_keep_a_tall_selection_in_view() {
+    let fx = TuiFixture::new(None);
+    for n in 1..=8 {
+        let id = format!("W-{n}");
+        let note = format!("2026-10-08T09:0{n}:00+03:00");
+        let next = format!("z{n}");
+        write_card(
+            &fx.board_dir,
+            &id,
+            "Todo",
+            "2026-10-08T08:00:00+03:00",
+            &[(&note, &next)],
+        );
+        retitle(
+            &fx,
+            &id,
+            &format!("card {id} needs a title long enough to wrap onto a third row"),
+        );
+    }
+    write_card(
+        &fx.board_dir,
+        "W-9",
+        "Doing",
+        "2026-10-08T08:00:00+03:00",
+        &[("2026-10-08T09:00:00+03:00", "z9")],
+    );
+    let mut app = fx.app();
+    // Four rows a card and, beside a three-line note box at 80x24, 14 inside the column box:
+    // three whole cards and two blank rows.
+    app.sel = Selection {
+        column: 1,
+        card: Some(id("W-9")),
+    };
+    let rows_ = rows(&render(&app, 80, 24));
+    let todo = box_rows(&rows_, 0);
+    assert!(todo[0].starts_with("W-8 "), "{rows_:#?}");
+    assert!(todo[11].contains("z6"), "{rows_:#?}");
+    assert_eq!(todo[12..], ["", ""], "{rows_:#?}");
+    app.sel = Selection {
+        column: 0,
+        card: Some(id("W-1")),
+    };
+    let rows_ = rows(&render(&app, 80, 24));
+    let todo = box_rows(&rows_, 0);
+    assert!(todo[0].starts_with("W-3 "), "{rows_:#?}");
+    assert_eq!(todo[8], "W-1 card W-1 needs a", "{rows_:#?}");
+    assert!(todo[11].contains("z1"), "{rows_:#?}");
 }
 
 #[test]
@@ -171,10 +275,16 @@ fn blank_next_falls_back_to_doing() {
     assert_eq!(second_line("first", "\n  \n"), "  39 min  first");
 }
 
-/// The row under the one holding `W-12` in `lines`.
-fn w12_second_row(lines: &[String]) -> &str {
+/// W-12's note row in `lines`, from its ID's column on: the first row under the ID that is not
+/// a wrapped title row.
+fn w12_note_row(lines: &[String]) -> String {
     let i = lines.iter().position(|r| r.contains("W-12")).unwrap();
-    &lines[i + 1]
+    let x = lines[i][..lines[i].find("W-12").unwrap()].chars().count();
+    lines[i + 1..]
+        .iter()
+        .map(|r| r.chars().skip(x).collect::<String>())
+        .find(|r| !r.starts_with("     "))
+        .unwrap()
 }
 
 #[test]
@@ -208,10 +318,10 @@ fn card_ages_are_floored() {
 #[test]
 fn tick_refreshes_card_age() {
     let mut app = app("work_example");
-    assert!(w12_second_row(&rows(&render(&app, 80, 24))).contains("39 min"));
+    assert!(w12_note_row(&rows(&render(&app, 80, 24))).contains("39 min"));
     let later = app.now.checked_add(Duration::from_secs(60)).unwrap();
     update(&mut app, Input::Tick(later));
-    assert!(w12_second_row(&rows(&render(&app, 80, 24))).contains("40 min"));
+    assert!(w12_note_row(&rows(&render(&app, 80, 24))).contains("40 min"));
 }
 
 #[test]
@@ -221,12 +331,12 @@ fn idle_runtime_refreshes_ages_within_30_seconds() {
     let (mut rt, _guard, events) = fx.runtime(80, 24);
     rt.draw().unwrap();
     let first = rows(rt.terminal.backend().buffer());
-    assert!(w12_second_row(&first).contains("39 min"));
+    assert!(w12_note_row(&first).contains("39 min"));
     events.push((0..120).map(|_| Ev::Timeout));
     events.push([Ev::Key("q")]);
     rt.run();
     let last = rows(rt.terminal.backend().buffer());
-    assert!(w12_second_row(&last).contains("40 min"));
+    assert!(w12_note_row(&last).contains("40 min"));
 }
 
 /// The rows of the cyan note box at the bottom: from its top border to its bottom one.
@@ -382,7 +492,7 @@ fn a_blank_row_follows_each_card_on_tall_screens_only() {
     let tall = rows(&render(&app, 120, 40));
     let at = |rows: &[String], id: &str| rows.iter().position(|r| r.contains(id)).unwrap();
     assert_eq!(at(&tall, "W-21") - at(&tall, "W-12"), 3, "{tall:#?}");
-    let short = rows(&render(&app, 80, 24));
+    let short = rows(&render(&app, 120, 24));
     assert_eq!(at(&short, "W-21") - at(&short, "W-12"), 2, "{short:#?}");
 }
 

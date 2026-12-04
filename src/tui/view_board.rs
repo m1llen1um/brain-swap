@@ -35,6 +35,9 @@ const ACCENT: Color = Color::Cyan;
 const MUTED: Color = Color::DarkGray;
 const LABEL: Color = Color::Yellow;
 
+/// Most rows a card's title wraps to; past them it is cut with `…`.
+pub const TITLE_ROWS: usize = 3;
+
 /// Width of a folded column's bar.
 pub const FOLDED_WIDTH: u16 = 3;
 
@@ -189,8 +192,9 @@ fn header(frame: &mut Frame, area: Rect, app: &App) {
     frame.render_widget(Paragraph::new(right), area);
 }
 
-/// The shown columns as rounded boxes, the focused one bright; each card two rows, the selected
-/// one reversed, and with `gap` a blank row after each.
+/// The shown columns as rounded boxes, the focused one bright; each card its title rows and a
+/// note row, the selected one reversed, and with `gap` a blank row after each. A column shows
+/// whole cards only.
 fn columns(frame: &mut Frame, area: Rect, app: &App, gap: bool) {
     let board = &app.board;
     let names = &board.meta.columns;
@@ -204,7 +208,6 @@ fn columns(frame: &mut Frame, area: Rect, app: &App, gap: bool) {
         })
         .collect();
     let boxes = Layout::horizontal(constraints).spacing(1).split(area);
-    let per_card = 2 + usize::from(gap);
     for (k, i) in shown.enumerate() {
         let cards = board.cards_in(i);
         let focused = i == app.sel.column;
@@ -231,21 +234,33 @@ fn columns(frame: &mut Frame, area: Rect, app: &App, gap: bool) {
             .padding(Padding::horizontal(1));
         let inner = block.inner(boxes[k]);
         let width = usize::from(inner.width);
+        let rows: Vec<Vec<Line>> = cards
+            .iter()
+            .map(|card| {
+                let mut rows = card_rows(card, &app.now, width, app.sel.card == Some(card.id));
+                if gap {
+                    rows.push(Line::default());
+                }
+                rows
+            })
+            .collect();
         // The last card needs no blank row after it.
-        let slots = (usize::from(inner.height) + usize::from(gap)) / per_card;
+        let room = usize::from(inner.height) + usize::from(gap);
         // The focused column scrolls just enough to show its selection, the others show their top.
-        let sel = cards.iter().position(|c| Some(c.id) == app.sel.card);
-        let first = match sel {
-            Some(r) if focused => (r + 1).saturating_sub(slots.max(1)),
-            _ => 0,
-        };
-        let mut lines = Vec::new();
-        for card in cards.iter().skip(first).take(slots) {
-            let on = app.sel.card == Some(card.id);
-            lines.extend(card_rows(card, &app.now, width, on));
-            if gap {
-                lines.push(Line::default());
+        let mut first = 0;
+        if let Some(r) = cards.iter().position(|c| Some(c.id) == app.sel.card)
+            && focused
+        {
+            while first < r && rows[first..=r].iter().map(Vec::len).sum::<usize>() > room {
+                first += 1;
             }
+        }
+        let mut lines = Vec::new();
+        for card in rows.into_iter().skip(first) {
+            if !lines.is_empty() && lines.len() + card.len() > room {
+                break;
+            }
+            lines.extend(card);
         }
         frame.render_widget(Paragraph::new(lines).block(block), boxes[k]);
     }
@@ -278,17 +293,35 @@ fn bar(frame: &mut Frame, area: Rect, name: &str, count: usize, focused: bool) {
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-/// A card's rows, `width` wide: the ID in cyan and the title, then the age in yellow and the
-/// Next line in grey, or `no note`; both reversed when `on`.
+/// `title` wrapped to `width`, at most `TITLE_ROWS` rows, the last one cut with `…` when more
+/// is left.
+fn title_rows(title: &str, width: usize) -> Vec<String> {
+    let mut rows = wrap(title, width);
+    if rows.len() > TITLE_ROWS {
+        let rest = rows.split_off(TITLE_ROWS - 1).join(" ");
+        rows.push(cut(&rest, width));
+    }
+    rows
+}
+
+/// A card's rows, `width` wide: the ID in cyan and the title wrapped under itself, then the age
+/// in yellow and the Next line in grey, or `no note`; all reversed when `on`.
 fn card_rows(card: &Card, now: &Stamp, width: usize, on: bool) -> Vec<Line<'static>> {
     let id = card.id.to_string();
-    let title = cut(&card.title, width.saturating_sub(id.chars().count() + 1));
-    let first = vec![
-        Span::styled(id, Style::new().fg(ACCENT)),
-        Span::raw(" "),
-        Span::raw(title),
-    ];
-    let second = match summary(card, now) {
+    let lead = id.chars().count() + 1;
+    let title = title_rows(&card.title, width.saturating_sub(lead));
+    let mut rows: Vec<Vec<Span>> = Vec::new();
+    for (i, text) in title.into_iter().enumerate() {
+        rows.push(match i {
+            0 => vec![
+                Span::styled(id.clone(), Style::new().fg(ACCENT)),
+                Span::raw(" "),
+                Span::raw(text),
+            ],
+            _ => vec![Span::raw(" ".repeat(lead)), Span::raw(text)],
+        });
+    }
+    let note = match summary(card, now) {
         None => vec![Span::raw("  "), Span::styled("no note", muted())],
         Some((age, text)) => {
             let rest = width.saturating_sub(age.chars().count() + 4);
@@ -299,8 +332,8 @@ fn card_rows(card: &Card, now: &Stamp, width: usize, on: bool) -> Vec<Line<'stat
             ]
         }
     };
-    [first, second]
-        .into_iter()
+    rows.push(note);
+    rows.into_iter()
         .map(|mut spans| {
             let used: usize = spans.iter().map(Span::width).sum();
             spans.push(Span::raw(" ".repeat(width.saturating_sub(used))));

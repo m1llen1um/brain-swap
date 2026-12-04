@@ -4,9 +4,9 @@ expression: text
 ---
  work   ~/.lo┌───────────────────────────────────────────────────┐      3 cards
 ╭ Todo 1 ────│ help  brain-swap <v>                              │─────────────╮
-│ W-11 invoic│ k, up     select card above          up           │ust-version… │
-│   no note  │ j, down   select card below          down         │hing left    │
-│            │ h, left   focus column left          left         │             │
+│ W-11 invoic│ k, up     select card above          up           │ust-version  │
+│      the wr│ j, down   select card below          down         │9            │
+│   no note  │ h, left   focus column left          left         │hing left    │
 │            │ l, right  focus column right         right        │             │
 │            │ H         move card left             move_left    │             │
 │            │ L         move card right            move_right   │             │

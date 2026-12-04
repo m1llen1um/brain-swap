@@ -4,11 +4,11 @@ expression: "rows(&buf).join(\"\\n\")"
 ---
  work   ~/.local/share/brain-swap/work                                  4 cards
 ╭ Todo 2 ────────────────╮ ╭ Doing 1 ───────────────╮ ╭ Done 1 ────────────────╮
-│ W-20 spike on caching  │ │ W-12 migrate invoices… │ │ W-9 bump rust-version… │
-│   no note              │ │   39 min  open the MR… │ │   1 d  nothing left    │
-│ W-11 invoice PDF show… │ │                        │ │                        │
+│ W-20 spike on caching  │ │ W-12 migrate invoices  │ │ W-9 bump rust-version  │
+│   no note              │ │      to v13            │ │     to 1.89            │
+│ W-11 invoice PDF shows │ │   39 min  open the MR… │ │   1 d  nothing left    │
+│      the wrong VAT     │ │                        │ │                        │
 │   no note              │ │                        │ │                        │
-│                        │ │                        │ │                        │
 │                        │ │                        │ │                        │
 │                        │ │                        │ │                        │
 │                        │ │                        │ │                        │

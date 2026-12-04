@@ -4,9 +4,9 @@ expression: "rows(&buf).join(\"\\n\")"
 ---
  work   ~/.local/share/brain-swap/work                                                                          3 cards
 ╭ Todo 1 ─────────────────────────────╮ ╭ Doing 1 ─────────────────────────────╮ ╭ Done 1 ─────────────────────────────╮
-│ W-11 invoice PDF shows the wrong V… │ │ W-12 migrate invoices to v13         │ │ W-9 bump rust-version to 1.89       │
-│   no note                           │ │   39 min  open the MR, ask the DBA … │ │   1 d  nothing left                 │
-│                                     │ │                                      │ │                                     │
+│ W-11 invoice PDF shows the wrong    │ │ W-12 migrate invoices to v13         │ │ W-9 bump rust-version to 1.89       │
+│      VAT                            │ │   39 min  open the MR, ask the DBA … │ │   1 d  nothing left                 │
+│   no note                           │ │                                      │ │                                     │
 │                                     │ │                                      │ │                                     │
 │                                     │ │                                      │ │                                     │
 │                                     │ │                                      │ │                                     │
