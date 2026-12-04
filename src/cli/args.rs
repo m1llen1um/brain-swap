@@ -91,6 +91,12 @@ pub enum Command {
         id: CardId,
         column: String,
     },
+    /// Restore a trashed card to a column
+    Restore {
+        #[arg(value_parser = card_id)]
+        id: CardId,
+        column: String,
+    },
     /// Report where a card's pane is
     Locate {
         #[arg(value_parser = card_id)]
@@ -198,6 +204,13 @@ mod tests {
             (
                 "move W-12 Doing",
                 Command::Move {
+                    id: id("W-12"),
+                    column: "Doing".into(),
+                },
+            ),
+            (
+                "restore W-12 Doing",
+                Command::Restore {
                     id: id("W-12"),
                     column: "Doing".into(),
                 },

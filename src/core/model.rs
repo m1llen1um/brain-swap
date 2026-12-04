@@ -56,6 +56,8 @@ pub struct Card {
     pub template: Option<String>,
     pub created: Option<Stamp>,
     pub body: String,
+    /// The text of `## History` without its heading; empty without one.
+    pub history: String,
     pub notes: Vec<Note>,
     pub writable: bool,
     pub mtime: Option<Stamp>,
@@ -96,6 +98,30 @@ pub struct Note {
     pub extra: Vec<String>,
 }
 
+/// One event of a card's `## History`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// Created in the column.
+    Created(String),
+    /// Moved from the first column to the second.
+    Moved(String, String),
+    Edited,
+    Trashed,
+    Restored,
+}
+
+impl fmt::Display for Event {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Event::Created(column) => write!(f, "created in {column}"),
+            Event::Moved(from, to) => write!(f, "moved {from} -> {to}"),
+            Event::Edited => write!(f, "edited"),
+            Event::Trashed => write!(f, "trashed"),
+            Event::Restored => write!(f, "restored"),
+        }
+    }
+}
+
 /// The values a new card file is rendered from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewCard {
@@ -106,7 +132,7 @@ pub struct NewCard {
     pub body: String,
 }
 
-/// The values a switch note is rendered from; stamp and cwd are required.
+/// The values a switch note is rendered from; a note without a place gets no `where:` line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewNote {
     pub at: Stamp,
@@ -114,7 +140,7 @@ pub struct NewNote {
     pub doing: String,
     pub next: String,
     pub watch_out: String,
-    pub cwd: PathBuf,
+    pub cwd: Option<PathBuf>,
     pub herdr: Option<HerdrPlace>,
     pub session: Option<String>,
 }
@@ -159,6 +185,8 @@ pub struct SessionRef {
     pub pane: Option<String>,
     pub cwd: Option<PathBuf>,
     pub set_at: Stamp,
+    /// The herdr pane's title when the reference was set: the session's name.
+    pub name: Option<String>,
 }
 
 #[cfg(test)]

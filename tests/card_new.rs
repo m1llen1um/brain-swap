@@ -24,6 +24,9 @@ fn text(card: &NewCard) -> (String, Vec<String>) {
 
 const BODY: &str = "## Goal\n\n## Acceptance\n\n## Context\n";
 
+/// The history and timeline every rendered `input` card ends with.
+const TAIL: &str = "## History\n\n- 2026-10-08T10:02:11+03:00 created in Todo\n\n## Timeline\n";
+
 #[test]
 fn new_card_parses_back_to_rendered_values() {
     let new = input(BODY);
@@ -57,10 +60,22 @@ fn ts6_3_timeline_heading_in_body_dropped_with_warning() {
 }
 
 #[test]
-fn empty_body_renders_title_then_timeline() {
+fn empty_body_renders_title_then_history_then_timeline() {
     let (t, _) = text(&input(""));
     let after = t.splitn(3, "---\n").nth(2).unwrap();
-    assert_eq!(after, "# migrate invoices to v13\n\n## Timeline\n");
+    assert_eq!(after, format!("# migrate invoices to v13\n\n{TAIL}"));
+}
+
+#[test]
+fn new_card_history_holds_one_created_line_naming_its_column() {
+    let mut new = input(BODY);
+    new.column = "Doing".into();
+    let (t, _) = text(&new);
+    let history = t.split("## History\n").nth(1).unwrap();
+    assert_eq!(
+        history,
+        "\n- 2026-10-08T10:02:11+03:00 created in Doing\n\n## Timeline\n"
+    );
 }
 
 #[test]
@@ -77,8 +92,8 @@ fn unclosed_fence_in_body_is_closed_before_timeline() {
     let id = CardId::parse("W-12").unwrap();
     let parsed = parse(id, Path::new("W-12.md"), &bytes, "Todo", &TimeZone::UTC);
     let text = String::from_utf8(bytes).unwrap();
-    assert!(!parsed.card.body.contains("## Timeline"), "{text}");
-    assert!(text.ends_with("```\n\n## Timeline\n"), "{text}");
+    assert!(!parsed.card.body.contains("## History"), "{text}");
+    assert!(text.ends_with(&format!("```\n\n{TAIL}")), "{text}");
 }
 
 #[test]
@@ -90,5 +105,5 @@ fn ts6_3_fenced_timeline_line_in_body_is_kept() {
     let text = String::from_utf8(bytes).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(c.body.trim(), body.trim(), "{text}");
-    assert!(text.ends_with("```\n\n## Timeline\n"), "{text}");
+    assert!(text.ends_with(&format!("```\n\n{TAIL}")), "{text}");
 }

@@ -17,6 +17,7 @@ Card {
         2026-10-08T10:02:11+03:00[+03:00],
     ),
     body: "\n## Goal\nSwitch invoice reads and writes to the v13 procedures.\n\n## Acceptance\n\n## Context\nThe DBA applies the procedure on staging; we hand over the SQL only.\n\n",
+    history: "",
     notes: [
         Note {
             heading: "### 2026-10-08T10:31:05+03:00 auto",

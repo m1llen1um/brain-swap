@@ -1,7 +1,8 @@
-//! The Claude Code pack embedded in the binary and its install.
+//! The Claude Code pack embedded in the binary and its install, and the resume command.
 
 use crate::core::env::Env;
 use crate::core::error::Error;
+use crate::core::session::{IdCheck, check_id};
 use crate::core::store;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -163,6 +164,12 @@ fn with_exe(body: &str, exe: &str) -> String {
     out
 }
 
+/// `claude --resume <session>` for a valid session ID, else `None`: card files are
+/// hand-editable and the command goes to a shell.
+pub fn resume_command(session: &str) -> Option<String> {
+    (check_id(session) == IdCheck::Valid).then(|| format!("claude --resume {session}"))
+}
+
 fn io(path: &Path, e: std::io::Error) -> Error {
     Error::Io(format!("{}: {e}", path.display()))
 }
@@ -188,6 +195,30 @@ fn clear_foreign(folders: &[PathBuf], force: bool) -> Result<Vec<PathBuf>, Error
                 .map_err(|e| io(f, e))?;
             }
             Ok(foreign)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resume_command_names_the_session() {
+        let id = "55583127-a22a-49bc-a803-e777c377a595";
+        assert_eq!(resume_command(id), Some(format!("claude --resume {id}")));
+    }
+
+    #[test]
+    fn invalid_session_gives_no_resume_command() {
+        for id in [
+            "",
+            "$CLAUDE_SESSION_ID",
+            "a b",
+            "a;rm -rf ~",
+            &"x".repeat(129),
+        ] {
+            assert_eq!(resume_command(id), None, "{id}");
         }
     }
 }

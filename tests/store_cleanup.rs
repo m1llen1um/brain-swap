@@ -69,7 +69,7 @@ fn note() -> NewNote {
         doing: "switched to v13".into(),
         next: "rerun the migration test".into(),
         watch_out: String::new(),
-        cwd: "/home/smilen/Work/ati.billing".into(),
+        cwd: Some("/home/smilen/Work/ati.billing".into()),
         herdr: None,
         session: None,
     }

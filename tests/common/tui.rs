@@ -2,13 +2,14 @@
 
 use super::env::core_env;
 use super::spawn::Scenario;
-use brain_swap::adapters::runner::{FakeRunner, Runner};
+use brain_swap::adapters::runner::{Clipboard, FakeRunner, Opener, Runner};
 use brain_swap::core::board::load;
 use brain_swap::core::env::Env;
 use brain_swap::core::keys::{Key, KeyMap, parse_binding};
 use brain_swap::core::model::Board;
+use brain_swap::core::model::CardId;
 use brain_swap::core::time::Stamp;
-use brain_swap::tui::app::{App, Effect, Input, update};
+use brain_swap::tui::app::{App, Detail, Effect, Input, Mode, update};
 use brain_swap::tui::editor::{Launcher, ProcessLauncher};
 use brain_swap::tui::runtime::{Clock, Events, Parts, Runtime, TerminalGuard};
 use brain_swap::tui::view_frame::draw;
@@ -17,6 +18,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::layout::Rect;
 use ratatui::style::Color;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -83,6 +85,16 @@ impl TuiFixture {
         )
     }
 
+    /// The app `tui::prepare` starts from the config file, on the default board.
+    pub fn prepared_app(&self) -> App {
+        let mut env = self.env.clone();
+        let start = TuiStart {
+            config: brain_swap::core::config::load(&env),
+            board: None,
+        };
+        prepare(&mut env, start).unwrap().app
+    }
+
     /// A runtime over `tui::prepare` of the default board on a `TestBackend`, with fakes and a
     /// launcher that fails the test when called.
     pub fn runtime(
@@ -116,6 +128,22 @@ impl TuiFixture {
         let launcher = Box::new(ProcessLauncher);
         fake_runtime_with(&env, prepared, 80, 24, launcher, guard, no_runner()).0
     }
+}
+
+/// Card detail of card `id` of the fixture's board, as it opens.
+pub fn detail(fx: &TuiFixture, id: &str) -> Mode {
+    let board = fx.board();
+    Mode::Detail(Detail::open(
+        board.card(CardId::parse(id).unwrap()).unwrap(),
+    ))
+}
+
+/// Replaces `from` with `to` in the fixture's config file.
+pub fn edit_config(fx: &TuiFixture, from: &str, to: &str) {
+    let path = fx.env.config_file();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains(from), "{from}");
+    fs::write(&path, text.replacen(from, to, 1)).unwrap();
 }
 
 /// Writes `<dir>/scripted_editor.sh`: each step a shell line (`@BS@` the brain-swap binary),
@@ -174,6 +202,31 @@ pub fn fake_runtime_with(
     guard: FakeGuard,
     runner: Box<dyn Runner>,
 ) -> (Runtime<TestBackend>, FakeGuard, FakeEvents) {
+    let desk = Desk {
+        opener: FakeOpener::default(),
+        clipboard: FakeClipboard::default(),
+    };
+    fake_runtime_desk(env, prepared, width, height, launcher, guard, runner, desk)
+}
+
+/// The URL opener and the clipboard a fake runtime gets.
+pub struct Desk {
+    pub opener: FakeOpener,
+    pub clipboard: FakeClipboard,
+}
+
+/// Like `fake_runtime_with`, with `desk` as the URL opener and the clipboard.
+#[allow(clippy::too_many_arguments)]
+pub fn fake_runtime_desk(
+    env: &Env,
+    prepared: Prepared,
+    width: u16,
+    height: u16,
+    launcher: Box<dyn Launcher>,
+    guard: FakeGuard,
+    runner: Box<dyn Runner>,
+    desk: Desk,
+) -> (Runtime<TestBackend>, FakeGuard, FakeEvents) {
     let clock = FakeClock(Rc::new(RefCell::new(env.now.clone())));
     let events = FakeEvents {
         queue: Rc::default(),
@@ -186,6 +239,8 @@ pub fn fake_runtime_with(
         clock: Box::new(clock),
         launcher,
         runner,
+        opener: Box::new(desk.opener),
+        clipboard: Box::new(desk.clipboard),
     };
     let terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     (
@@ -254,6 +309,33 @@ impl Launcher for FakeLauncher {
     }
 }
 
+/// Records each URL opened.
+#[derive(Clone, Default)]
+pub struct FakeOpener(pub Rc<RefCell<Vec<String>>>);
+
+impl Opener for FakeOpener {
+    fn open(&self, url: &str) -> io::Result<()> {
+        self.0.borrow_mut().push(url.to_string());
+        Ok(())
+    }
+}
+
+/// Records each text copied; `missing` stands for no clipboard tool installed.
+#[derive(Clone, Default)]
+pub struct FakeClipboard {
+    pub copied: Rc<RefCell<Vec<String>>>,
+    pub missing: bool,
+}
+
+impl Clipboard for FakeClipboard {
+    fn copy(&self, text: &str) -> bool {
+        if !self.missing {
+            self.copied.borrow_mut().push(text.to_string());
+        }
+        !self.missing
+    }
+}
+
 #[derive(Clone)]
 pub struct FakeClock(pub Rc<RefCell<Stamp>>);
 
@@ -266,6 +348,7 @@ impl Clock for FakeClock {
 /// One scripted answer of `FakeEvents::poll`.
 pub enum Ev {
     Key(&'static str),
+    Paste(&'static str),
     Timeout,
     Error,
     Panic,
@@ -286,7 +369,7 @@ impl FakeEvents {
 }
 
 impl Events for FakeEvents {
-    fn poll(&mut self, timeout: Duration) -> io::Result<Option<KeyEvent>> {
+    fn poll(&mut self, timeout: Duration) -> io::Result<Option<Input>> {
         self.timeouts.borrow_mut().push(timeout);
         match self
             .queue
@@ -294,7 +377,8 @@ impl Events for FakeEvents {
             .pop_front()
             .expect("FakeEvents exhausted")
         {
-            Ev::Key(k) => Ok(Some(key(k))),
+            Ev::Key(k) => Ok(Some(Input::Key(key(k)))),
+            Ev::Paste(text) => Ok(Some(Input::Paste(text.into()))),
             Ev::Timeout => {
                 let mut now = self.clock.0.borrow_mut();
                 *now = now.checked_add(timeout).unwrap();
@@ -380,6 +464,57 @@ pub fn rows(buf: &Buffer) -> Vec<String> {
         .chunks(w)
         .map(|r| r.concat().trim_end().to_string())
         .collect()
+}
+
+/// The inside of the bordered box a menu, prompt, message or help opens in; `None` without one.
+pub fn modal_area(buf: &Buffer) -> Option<Rect> {
+    let at = |x: u16, y: u16| buf[(x, y)].symbol();
+    let (w, h) = (buf.area.width, buf.area.height);
+    let (x0, y0) = (0..h).find_map(|y| (0..w).find(|&x| at(x, y) == "┌").map(|x| (x, y)))?;
+    let x1 = (x0 + 1..w).find(|&x| at(x, y0) == "┐")?;
+    let y1 = (y0 + 1..h).find(|&y| at(x0, y) == "└")?;
+    Some(Rect::new(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1))
+}
+
+/// The rows inside the box, trailing blanks trimmed; empty without one.
+pub fn modal(buf: &Buffer) -> Vec<String> {
+    let Some(r) = modal_area(buf) else {
+        return Vec::new();
+    };
+    (r.top()..r.bottom())
+        .map(|y| {
+            let row: String = (r.left()..r.right())
+                .map(|x| buf[(x, y)].symbol())
+                .collect();
+            row.trim_end().to_string()
+        })
+        .collect()
+}
+
+/// Every cell of the box has fg and bg `Color::Reset`, whatever the view behind it shows.
+pub fn assert_modal_no_colour(buf: &Buffer) {
+    let a = modal_area(buf).expect("a box");
+    for y in a.y..a.y + a.height {
+        for x in a.x..a.x + a.width {
+            let c = &buf[(x, y)];
+            assert_eq!((c.fg, c.bg), (Color::Reset, Color::Reset), "cell {x},{y}");
+        }
+    }
+}
+
+/// The box, when the screen has one, has no colour; the board behind it may.
+pub fn assert_box_no_colour(buf: &Buffer) {
+    if modal_area(buf).is_some() {
+        assert_modal_no_colour(buf);
+    }
+}
+
+/// Every cell of row `y` has fg and bg `Color::Reset`.
+pub fn assert_row_no_colour(buf: &Buffer, y: u16) {
+    for x in 0..buf.area.width {
+        let c = &buf[(x, y)];
+        assert_eq!((c.fg, c.bg), (Color::Reset, Color::Reset), "cell {x},{y}");
+    }
 }
 
 /// Every cell has fg and bg `Color::Reset`; every TUI snapshot test calls it.

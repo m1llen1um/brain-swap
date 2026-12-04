@@ -1,4 +1,4 @@
-//! `ls`: extra columns, `io` errors, the picker line, the best guess and its JSON.
+//! `ls`: stray cards, `io` errors, the picker line, the best guess and its JSON.
 
 mod common;
 
@@ -50,7 +50,7 @@ fn ts6_3_ls_open_omits_done_column() {
 }
 
 #[test]
-fn ts4_7_ls_extra_column_after_configured() {
+fn ls_hides_a_stray_card_in_every_form_without_a_warning() {
     let s = sandbox();
     fs::write(
         s.root().join("boards/work/W-20.md"),
@@ -58,17 +58,14 @@ fn ts4_7_ls_extra_column_after_configured() {
     )
     .unwrap();
     let out = run(&s, &["ls"], 0);
-    let stdout = text(&out.stdout);
-    assert_eq!(
-        stdout.lines().last(),
-        Some("5. W-20 spike on caching [Doign] no note")
-    );
-    let err = text(&out.stderr);
-    assert!(
-        err.lines()
-            .any(|l| l == "warning: W-20: unknown column 'Doign'"),
-        "{err}"
-    );
+    assert_eq!(text(&out.stdout), LS);
+    for args in [&["ls", "--open"][..], &["ls", "--guess"], &["--json", "ls"]] {
+        let out = run(&s, args, 0);
+        assert!(!text(&out.stdout).contains("W-20"), "{args:?}");
+        assert_eq!(text(&out.stderr), "", "{args:?}");
+    }
+    let out = run(&s, &["show", "W-20"], 0);
+    assert!(text(&out.stdout).contains("spike on caching"));
 }
 
 #[test]
@@ -209,6 +206,7 @@ fn ls_guess_linked_here_from_pane_hint() {
         pane: Some("w4V:p11".to_string()),
         cwd: None,
         set_at: env.now.clone(),
+        name: None,
     };
     write_reference(&env, "s1", &r).unwrap();
     let scenario = s.scenario_mut();

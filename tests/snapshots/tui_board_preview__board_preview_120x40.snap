@@ -1,0 +1,43 @@
+---
+source: tests/tui_board_preview.rs
+expression: "screen(&app, 120, 40).join(\"\\n\")"
+---
+ work   ~/.local/share/brain-swap/work                                                                          3 cards
+╭ Todo 1 ──────────────╮ ╭ Doing 1 ─────────────╮ ╭ Done 1 ──────────────╮ │  migrate invoices to v13
+│ W-11 invoice PDF     │ │ W-12 migrate         │ │ W-9 bump             │ │  W-12 · Doing · Feature
+│      shows the wrong │ │      invoices to v13 │ │     rust-version to  │ │
+│      VAT             │ │   39 min  open the … │ │     1.89             │ │  ╭ Latest note  W-12 · 39 min ago ────────╮
+│   no note            │ │                      │ │   1 d  nothing left  │ │  │ Doing      migration test passes on    │
+│                      │ │                      │ │                      │ │  │            staging                     │
+│                      │ │                      │ │                      │ │  │ Next       open the MR, ask the DBA    │
+│                      │ │                      │ │                      │ │  │            for the v13 deploy list     │
+│                      │ │                      │ │                      │ │  │ Watch out  nothing new                 │
+│                      │ │                      │ │                      │ │  ╰─────────────────────────── pane w4V:p9 ╯
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │  Todo  0/0
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │  Sessions  0
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+│                      │ │                      │ │                      │ │
+╰──────────────────────╯ ╰──────────────────────╯ ╰──────────────────────╯ │
+ o open  r resume  n new  e edit  d delete  t trash  b board  q quit  c columns  v preview  z fold  k up         ? help

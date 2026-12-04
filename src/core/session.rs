@@ -2,7 +2,7 @@
 
 use crate::core::env::{Env, encode_file_name};
 use crate::core::error::{Error, Result};
-use crate::core::model::{CardId, SessionRef};
+use crate::core::model::{Card, CardId, HerdrPlace, Place, SessionRef};
 use crate::core::time::Stamp;
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -84,6 +84,8 @@ struct RefFile {
     cwd: Option<PathBuf>,
     #[serde(with = "stamp_serde")]
     set_at: Stamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
 }
 
 /// `set_at` as a string: written with `format_stamp`, read with `parse_stamp` in UTC.
@@ -111,6 +113,7 @@ pub fn write_reference(env: &Env, session: &str, r: &SessionRef) -> Result<()> {
         pane: r.pane.clone(),
         cwd: r.cwd.clone(),
         set_at: r.set_at.clone(),
+        name: r.name.clone(),
     };
     let text = toml::to_string(&file)
         .map_err(|e| Error::InvalidInput(format!("{}: {e}", path.display())))?;
@@ -143,7 +146,119 @@ pub fn read_reference(env: &Env, session: &str) -> Option<SessionRef> {
         pane: f.pane,
         cwd: f.cwd,
         set_at: f.set_at,
+        name: f.name,
     })
+}
+
+/// Every readable reference in `sessions/`, with its session, in folder order.
+pub fn references(env: &Env) -> Vec<(String, SessionRef)> {
+    fs::read_dir(env.sessions_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let session = e.file_name().to_str()?.strip_suffix(".toml")?.to_string();
+            let r = read_reference(env, &session)?;
+            Some((session, r))
+        })
+        .collect()
+}
+
+/// The session whose reference names `card` on `board` with the latest `set_at`, and that
+/// reference; `None` when no session last parked, linked or created the card.
+pub fn newest_reference(env: &Env, board: &str, card: CardId) -> Option<(String, SessionRef)> {
+    references(env)
+        .into_iter()
+        .filter(|(_, r)| r.card == card && r.board == board)
+        .max_by_key(|(_, r)| r.set_at.timestamp())
+}
+
+/// The place a reference points at: its folder, its pane and the session.
+pub fn reference_place(session: &str, r: &SessionRef) -> Place {
+    Place {
+        cwd: r.cwd.clone(),
+        herdr: r.pane.clone().map(|pane| HerdrPlace {
+            pane,
+            tab: None,
+            workspace: None,
+        }),
+        session: Some(session.to_string()),
+    }
+}
+
+/// One session that worked on a card, as the session list shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardSession {
+    pub session: String,
+    /// Its last activity on the card; `None` for a note with an unreadable stamp.
+    pub at: Option<Stamp>,
+    /// The last activity is a note; else the reference (a create or a link).
+    pub parked: bool,
+    /// The place of the last activity.
+    pub place: Place,
+    /// The first line of Next of its newest note on the card.
+    pub next: Option<String>,
+    /// The name saved in its reference, whichever card that names now.
+    pub name: Option<String>,
+}
+
+/// The sessions of `card` on `board`: each session with a valid ID that parked a note on the
+/// card or whose reference names it, newest last activity first. A note wins a tie with the
+/// reference.
+pub fn card_sessions(env: &Env, board: &str, card: &Card) -> Vec<CardSession> {
+    let ts = |at: &Option<Stamp>| at.as_ref().map(Stamp::timestamp);
+    let mut out: Vec<CardSession> = Vec::new();
+    for note in &card.notes {
+        let Some(s) = note.place.session.as_deref() else {
+            continue;
+        };
+        if check_id(s) != IdCheck::Valid {
+            continue;
+        }
+        let entry = CardSession {
+            session: s.to_string(),
+            at: note.at.clone(),
+            parked: true,
+            place: note.place.clone(),
+            next: note
+                .next
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .map(String::from),
+            name: None,
+        };
+        match out.iter_mut().find(|e| e.session == s) {
+            Some(e) if ts(&e.at) > ts(&entry.at) => {}
+            Some(e) => *e = entry,
+            None => out.push(entry),
+        }
+    }
+    for (session, r) in references(env) {
+        let ours = r.card == card.id && r.board == board;
+        let found = out.iter_mut().find(|e| e.session == session);
+        match found {
+            Some(e) => {
+                e.name = r.name.clone();
+                if ours && ts(&e.at) < Some(r.set_at.timestamp()) {
+                    e.at = Some(r.set_at.clone());
+                    e.parked = false;
+                    e.place = reference_place(&session, &r);
+                }
+            }
+            None if ours => out.push(CardSession {
+                place: reference_place(&session, &r),
+                at: Some(r.set_at.clone()),
+                parked: false,
+                next: None,
+                name: r.name.clone(),
+                session,
+            }),
+            None => {}
+        }
+    }
+    out.sort_by_key(|e| std::cmp::Reverse(ts(&e.at)));
+    out
 }
 
 /// The pane hint `panes/<pane>`: the card and session last set in that pane.

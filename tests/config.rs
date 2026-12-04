@@ -55,6 +55,32 @@ fn parses_default_file() {
 }
 
 #[test]
+fn claude_resume_is_off_unless_set_true() {
+    assert!(!cfg(&default_text()).claude_resume);
+    assert!(!cfg("[boards]\nwork = \"/w\"\n").claude_resume);
+    assert!(cfg("claude_resume = true\n[boards]\nwork = \"/w\"\n").claude_resume);
+}
+
+#[test]
+fn claude_resume_must_be_a_boolean() {
+    let e = err("claude_resume = \"yes\"\n[boards]\nwork = \"/w\"\n");
+    assert_eq!(at(&e), (1, 1, "claude_resume: expected boolean"));
+}
+
+#[test]
+fn hint_line_is_on_unless_set_false() {
+    assert!(cfg(&default_text()).hint_line);
+    assert!(cfg("[boards]\nwork = \"/w\"\n").hint_line);
+    assert!(!cfg("hint_line = false\n[boards]\nwork = \"/w\"\n").hint_line);
+}
+
+#[test]
+fn hint_line_must_be_a_boolean() {
+    let e = err("hint_line = \"no\"\n[boards]\nwork = \"/w\"\n");
+    assert_eq!(at(&e), (1, 1, "hint_line: expected boolean"));
+}
+
+#[test]
 fn boards_keep_file_order() {
     let c = cfg("default_board = \"mid\"\n[boards]\nzeta = \"/z\"\nalpha = \"/a\"\nmid = \"/m\"\n");
     let names: Vec<&str> = c.boards.iter().map(|(n, _)| n.as_str()).collect();
@@ -199,6 +225,8 @@ fn ts5_2_wrong_type_is_config_error() {
         ("[boards]\nwork = \"/w\"\n\ndefault_board = true\n", 4),
         ("[boards]\nwork = \"/w\"\n[keys]\nup = 5\n", 4),
         ("[boards]\nwork = \"/w\"\n[keys]\nup = [1]\n", 4),
+        ("[boards]\nwork = \"/w\"\n\nclaude_resume = 1\n", 4),
+        ("[boards]\nwork = \"/w\"\n\nhint_line = 1\n", 4),
     ] {
         let e = err(text);
         let (l, c, msg) = at(&e);

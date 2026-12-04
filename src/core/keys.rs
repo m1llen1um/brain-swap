@@ -136,10 +136,27 @@ pub enum Action {
     MoveLeft,
     MoveRight,
     Open,
-    Jump,
+    Resume,
     New,
     Edit,
     SwitchBoard,
+    Delete,
+    Trash,
+    Columns,
+    Preview,
+    Fold,
+    ColumnUp,
+    ColumnDown,
+    Add,
+    Move,
+    Toggle,
+    Park,
+    Promote,
+    OpenUrl,
+    CopyNote,
+    CopyId,
+    NextSection,
+    PrevSection,
     ScrollDown,
     ScrollUp,
     Help,
@@ -154,6 +171,10 @@ pub enum KeyContext {
     Detail,
     Picker,
     TitleInput,
+    Trash,
+    Columns,
+    /// The park form's fields: text, as in TitleInput, with `next_section` between fields.
+    ParkForm,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,18 +182,35 @@ pub struct KeyMap(Vec<Vec<Binding>>);
 
 use Action::*;
 
-const ACTIONS: [(Action, &str, &[&str]); 17] = [
+const ACTIONS: [(Action, &str, &[&str]); 34] = [
     (Up, "up", &["k", "up"]),
     (Down, "down", &["j", "down"]),
     (Left, "left", &["h", "left"]),
     (Right, "right", &["l", "right"]),
     (MoveLeft, "move_left", &["H"]),
     (MoveRight, "move_right", &["L"]),
-    (Open, "open", &["o"]),
-    (Jump, "jump", &["enter"]),
+    (Open, "open", &["o", "enter"]),
+    (Resume, "resume", &["r"]),
     (New, "new", &["n"]),
     (Edit, "edit", &["e"]),
     (SwitchBoard, "switch_board", &["b"]),
+    (Delete, "delete", &["d"]),
+    (Trash, "trash", &["t"]),
+    (Columns, "columns", &["c"]),
+    (Preview, "preview", &["v"]),
+    (Fold, "fold", &["z"]),
+    (ColumnUp, "column_up", &["K"]),
+    (ColumnDown, "column_down", &["J"]),
+    (Add, "add", &["a"]),
+    (Move, "move", &["m"]),
+    (Toggle, "toggle", &["space"]),
+    (Park, "park", &["p"]),
+    (Promote, "promote", &["P"]),
+    (OpenUrl, "open_url", &["u"]),
+    (CopyNote, "copy_note", &["y"]),
+    (CopyId, "copy_id", &["Y"]),
+    (NextSection, "next_section", &["tab"]),
+    (PrevSection, "prev_section", &["backtab"]),
     (ScrollDown, "scroll_down", &["ctrl+d"]),
     (ScrollUp, "scroll_up", &["ctrl+u"]),
     (Help, "help", &["?"]),
@@ -193,7 +231,23 @@ impl Action {
 }
 
 impl KeyContext {
-    fn actions(self) -> &'static [Action] {
+    pub const ALL: [KeyContext; 7] = [
+        KeyContext::Board,
+        KeyContext::Detail,
+        KeyContext::Picker,
+        KeyContext::TitleInput,
+        KeyContext::Trash,
+        KeyContext::Columns,
+        KeyContext::ParkForm,
+    ];
+
+    /// A text field: printable keys type there instead of acting.
+    fn text(self) -> bool {
+        matches!(self, KeyContext::TitleInput | KeyContext::ParkForm)
+    }
+
+    /// The actions a key can resolve to in this context.
+    pub fn actions(self) -> &'static [Action] {
         match self {
             KeyContext::Board => &[
                 Up,
@@ -203,16 +257,48 @@ impl KeyContext {
                 MoveLeft,
                 MoveRight,
                 Open,
-                Jump,
+                Resume,
                 New,
                 Edit,
                 SwitchBoard,
+                Delete,
+                Trash,
+                Columns,
+                Preview,
+                Fold,
                 Help,
                 Quit,
             ],
-            KeyContext::Detail => &[Up, Down, ScrollDown, ScrollUp, Jump, Edit, Help, Quit],
+            KeyContext::Detail => &[
+                Up,
+                Down,
+                ScrollDown,
+                ScrollUp,
+                Move,
+                Toggle,
+                Add,
+                Park,
+                Promote,
+                OpenUrl,
+                CopyNote,
+                CopyId,
+                NextSection,
+                PrevSection,
+                Open,
+                Resume,
+                Edit,
+                Delete,
+                Help,
+                Quit,
+            ],
             KeyContext::Picker => &[Up, Down, Confirm, Cancel],
             KeyContext::TitleInput => &[Confirm, Cancel],
+            // No cancel: esc is quit here.
+            KeyContext::Trash => &[Up, Down, Confirm, Help, Quit],
+            KeyContext::Columns => &[
+                Up, Down, ColumnUp, ColumnDown, Add, Edit, Delete, Help, Quit,
+            ],
+            KeyContext::ParkForm => &[NextSection, Confirm, Cancel],
         }
     }
 
@@ -243,7 +329,7 @@ impl KeyMap {
     pub fn build(user: &[(String, Vec<String>)]) -> (KeyMap, Vec<String>) {
         let defaults = KeyMap::defaults();
         let mut map = defaults.clone();
-        let mut user_set = [false; 17];
+        let mut user_set = [false; ACTIONS.len()];
         let mut warnings = Vec::new();
         for (name, strs) in user {
             let Some(i) = ACTIONS.iter().position(|(_, n, _)| n == name) else {
@@ -256,15 +342,7 @@ impl KeyMap {
             }
         }
         // Defaults are conflict-free, so every conflict involves a user-set action and each round drops one.
-        while let Some((a, b, k)) = [
-            KeyContext::Board,
-            KeyContext::Detail,
-            KeyContext::Picker,
-            KeyContext::TitleInput,
-        ]
-        .iter()
-        .find_map(|c| c.conflict(&map))
-        {
+        while let Some((a, b, k)) = KeyContext::ALL.iter().find_map(|c| c.conflict(&map)) {
             for (x, y) in [(a, b), (b, a)] {
                 if user_set[x as usize] {
                     user_set[x as usize] = false;
@@ -277,10 +355,14 @@ impl KeyMap {
                 }
             }
         }
-        for a in [Confirm, Cancel] {
+        for (a, field) in [
+            (Confirm, "title input"),
+            (Cancel, "title input"),
+            (NextSection, "the park form"),
+        ] {
             for k in map.keys(a).iter().filter(|k| k.printable()) {
                 warnings.push(format!(
-                    "key config: {}: printable key '{k}' ignored in title input",
+                    "key config: {}: printable key '{k}' ignored in {field}",
                     a.config_name()
                 ));
             }
@@ -292,7 +374,7 @@ impl KeyMap {
         ctx.actions().iter().copied().find(|&a| {
             self.keys(a)
                 .iter()
-                .any(|k| k.matches(press) && !(ctx == KeyContext::TitleInput && k.printable()))
+                .any(|k| k.matches(press) && !(ctx.text() && k.printable()))
         })
     }
 
@@ -479,12 +561,7 @@ mod tests {
     #[test]
     fn ts5_3_defaults_are_conflict_free() {
         let m = KeyMap::defaults();
-        for ctx in [
-            KeyContext::Board,
-            KeyContext::Detail,
-            KeyContext::Picker,
-            KeyContext::TitleInput,
-        ] {
+        for ctx in KeyContext::ALL {
             let mut seen: Vec<(Binding, Action)> = Vec::new();
             for &a in ctx.actions() {
                 for &k in m.keys(a) {
@@ -508,15 +585,15 @@ mod tests {
     #[test]
     fn bad_binding_warns_and_keeps_default() {
         let (m, w) = KeyMap::build(&user(&[("open", &["foo"])]));
-        assert_eq!(m.keys(Action::Open), bs(&["o"]));
+        assert_eq!(m.keys(Action::Open), bs(&["o", "enter"]));
         assert_eq!(w, ["key config: open: unknown key 'foo'"]);
     }
 
     #[test]
     fn unknown_action_warns() {
-        let (m, w) = KeyMap::build(&user(&[("jumpp", &["x"])]));
+        let (m, w) = KeyMap::build(&user(&[("jump", &["enter"])]));
         assert_eq!(m, KeyMap::defaults());
-        assert_eq!(w, ["key config: jumpp: unknown action"]);
+        assert_eq!(w, ["key config: jump: unknown action"]);
     }
 
     #[test]
@@ -538,7 +615,7 @@ mod tests {
     #[test]
     fn both_user_set_actions_revert_on_conflict() {
         let (m, w) = KeyMap::build(&user(&[("open", &["x"]), ("edit", &["x"])]));
-        assert_eq!(m.keys(Action::Open), bs(&["o"]));
+        assert_eq!(m.keys(Action::Open), bs(&["o", "enter"]));
         assert_eq!(m.keys(Action::Edit), bs(&["e"]));
         assert_eq!(
             w,
@@ -551,9 +628,9 @@ mod tests {
 
     #[test]
     fn ts5_3_conflict_is_checked_per_context() {
-        let (m, w) = KeyMap::build(&user(&[("scroll_down", &["o"])]));
+        let (m, w) = KeyMap::build(&user(&[("scroll_down", &["n"])]));
         assert!(w.is_empty(), "{w:?}");
-        assert_eq!(m.keys(Action::ScrollDown), bs(&["o"]));
+        assert_eq!(m.keys(Action::ScrollDown), bs(&["n"]));
         let (m, w) = KeyMap::build(&user(&[("scroll_down", &["e"])]));
         assert_eq!(m.keys(Action::ScrollDown), bs(&["ctrl+d"]));
         assert_eq!(w, ["key config: scroll_down: conflicts with edit on 'e'"]);
@@ -565,7 +642,7 @@ mod tests {
         assert_eq!(m.keys(Action::Up), bs(&["k", "up"]));
         assert_eq!(w, ["key config: up: conflicts with open on 'o'"]);
         for ctx in [KeyContext::Detail, KeyContext::Picker] {
-            assert_eq!(m.action(ctx, &p("o")), None, "{ctx:?}");
+            assert_ne!(m.action(ctx, &p("o")), Some(Action::Up), "{ctx:?}");
             assert_eq!(m.action(ctx, &p("k")), Some(Action::Up), "{ctx:?}");
         }
     }
@@ -596,7 +673,13 @@ mod tests {
             m.action(KeyContext::Picker, &p("enter")),
             Some(Action::Confirm)
         );
-        assert_eq!(m.action(KeyContext::Board, &p("enter")), Some(Action::Jump));
+        assert_eq!(m.action(KeyContext::Board, &p("enter")), Some(Action::Open));
+        assert_eq!(m.action(KeyContext::Board, &p("r")), Some(Action::Resume));
+        assert_eq!(m.action(KeyContext::Detail, &p("r")), Some(Action::Resume));
+        assert_eq!(
+            m.action(KeyContext::Detail, &p("enter")),
+            Some(Action::Open)
+        );
     }
 
     #[test]
@@ -628,6 +711,59 @@ mod tests {
             m.action(KeyContext::TitleInput, &p("esc")),
             Some(Action::Cancel)
         );
+    }
+
+    #[test]
+    fn park_form_resolves_tab_enter_and_esc_and_types_the_rest() {
+        let m = KeyMap::defaults();
+        let cases = [
+            ("tab", Some(Action::NextSection)),
+            ("enter", Some(Action::Confirm)),
+            ("esc", Some(Action::Cancel)),
+            ("j", None),
+            ("q", None),
+            ("space", None),
+        ];
+        for (k, want) in cases {
+            assert_eq!(m.action(KeyContext::ParkForm, &p(k)), want, "{k}");
+        }
+    }
+
+    #[test]
+    fn printable_next_section_is_ignored_in_the_park_form() {
+        let (m, w) = KeyMap::build(&user(&[("next_section", &["tab", "x"])]));
+        assert_eq!(m.action(KeyContext::ParkForm, &p("x")), None);
+        assert_eq!(
+            m.action(KeyContext::Detail, &p("x")),
+            Some(Action::NextSection)
+        );
+        assert_eq!(
+            w,
+            ["key config: next_section: printable key 'x' ignored in the park form"]
+        );
+    }
+
+    #[test]
+    fn detail_resolves_its_new_keys() {
+        let m = KeyMap::defaults();
+        for (k, want) in [
+            ("m", Action::Move),
+            ("space", Action::Toggle),
+            ("a", Action::Add),
+            ("p", Action::Park),
+            ("P", Action::Promote),
+            ("u", Action::OpenUrl),
+            ("y", Action::CopyNote),
+            ("Y", Action::CopyId),
+            ("backtab", Action::PrevSection),
+            ("enter", Action::Open),
+            ("tab", Action::NextSection),
+        ] {
+            assert_eq!(m.action(KeyContext::Detail, &p(k)), Some(want), "{k}");
+        }
+        for k in ["H", "L", "n", "b"] {
+            assert_eq!(m.action(KeyContext::Detail, &p(k)), None, "{k}");
+        }
     }
 
     fn hk(pairs: &[(&str, char)]) -> Vec<(String, char)> {

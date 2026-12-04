@@ -1,0 +1,27 @@
+---
+source: tests/tui_resume.rs
+expression: "rows(&buf).join(\"\\n\")"
+---
+ work   ~/.local/share/brain-swap/work                                  3 cards
+╭ Todo 1 ────────────────╮ ╭ Doing 1 ───────────────╮ ╭ Done 1 ────────────────╮
+│ W-11 invoice PDF shows │ │ W-12 migrate invoices  │ │ W-9 bump rust-version  │
+│      the wrong VAT     │ │      to v13            │ │     to 1.89            │
+│   no note              │ │   39 min  open the MR… │ │   1 d  nothing left    │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                      ┌───────────────────────────────┐                       │
+│                      │ herdr not responding          │                       │
+│                      │ /home/smilen/Work/ati.billing │                       │
+│                      └───────────────────────────────┘                       │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+╰────────────────────────╯ ╰────────────────────────╯ ╰────────────────────────╯
+╭ Latest note  W-12 · 39 min ago ──────────────────────────────────────────────╮
+│ Doing      migration test passes on staging                                  │
+│ Next       open the MR, ask the DBA for the v13 deploy list                  │
+│ Watch out  nothing new                                                       │
+╰────────────── /home/smilen/Work/ati.billing · pane w4V:p9 · session 55583127 ╯
+ o open  r resume  n new  e edit  d delete  t trash  b board  q quit     ? help

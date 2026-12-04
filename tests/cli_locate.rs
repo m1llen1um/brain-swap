@@ -63,6 +63,22 @@ fn locate_moved_pane() {
 }
 
 #[test]
+fn locate_follows_the_session_when_its_pane_runs_another() {
+    let s = sandbox("session-replaced", true);
+    let (out, _) = locate(&s, &["locate", "W-12"]);
+    assert_eq!(out, format!("moved w7Q:p2\n{BILLING}\n"));
+    assert_eq!(
+        log(&s),
+        [
+            "pane get w4V:p9",
+            "workspace list",
+            "pane list --workspace w4V",
+            "pane list --workspace w7Q"
+        ]
+    );
+}
+
+#[test]
 fn locate_closed_pane() {
     let s = sandbox("closed", true);
     let (out, _) = locate(&s, &["locate", "W-12"]);

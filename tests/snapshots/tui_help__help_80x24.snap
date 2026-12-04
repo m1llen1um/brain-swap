@@ -1,25 +1,27 @@
 ---
 source: tests/tui_help.rs
-expression: "rows(&buf).join(\"\\n\")"
+expression: text
 ---
- help
- up            k, up
- down          j, down
- left          h, left
- right         l, right
- move_left     H
- move_right    L
- open          o
- jump          enter
- new           n
- edit          e
- switch_board  b
- scroll_down   ctrl+d
- scroll_up     ctrl+u
- help          ?
- quit          q, esc
- confirm       enter
- cancel        esc
-
- warnings:
- config: unknown key 'colour'
+ work   ~/.lo┌───────────────────────────────────────────────────┐      3 cards
+╭ Todo 1 ────│ help  brain-swap <v>                              │─────────────╮
+│ W-11 invoic│ k, up     select card above          up           │ust-version  │
+│      the wr│ j, down   select card below          down         │9            │
+│   no note  │ h, left   focus column left          left         │hing left    │
+│            │ l, right  focus column right         right        │             │
+│            │ H         move card left             move_left    │             │
+│            │ L         move card right            move_right   │             │
+│            │ o, enter  open card detail           open         │             │
+│            │ r         jump to or resume session  resume       │             │
+│            │ n         new card                   new          │             │
+│            │ e         edit card in editor        edit         │             │
+│            │ b         switch board               switch_board │             │
+│            │ d         delete card                delete       │             │
+│            │ t         open trash                 trash        │             │
+│            │ c         edit columns               columns      │             │
+│            │ v         show or hide the preview   preview      │             │
+│            │ z         fold or unfold the column  fold         │             │
+╰────────────│ ?         this help                  help         │─────────────╯
+╭ Latest note│ q, esc    quit                       quit         │─────────────╮
+│ no note yet│                                                   │             │
+╰────────────│ warnings:                                         │─────────────╯
+ o open  r re└───────────────────────────────────────────────────┘it     ? help

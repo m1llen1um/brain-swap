@@ -10,8 +10,9 @@ use brain_swap::core::card_file::render_note;
 use brain_swap::core::env::Env;
 use brain_swap::core::error::Error;
 use brain_swap::core::model::{Board, CardId, NewNote};
-use brain_swap::core::store::merge_edit;
+use brain_swap::core::store::{merge_edit, move_card};
 use brain_swap::core::time::parse_stamp;
+use common::bytes::with_history;
 use common::env::core_env;
 use jiff::tz::TimeZone;
 
@@ -48,7 +49,7 @@ fn block(doing: &str) -> String {
         doing: doing.into(),
         next: "rerun the migration test".into(),
         watch_out: String::new(),
-        cwd: "/home/smilen/Work/ati.billing".into(),
+        cwd: Some("/home/smilen/Work/ati.billing".into()),
         herdr: None,
         session: None,
     };
@@ -58,6 +59,11 @@ fn block(doing: &str) -> String {
 const TITLE: &str = "# migrate invoices to v13\n";
 const NEW_TITLE: &str = "# migrate invoices to v13 (edited)\n";
 
+/// `text`, a card without history, after the `edited` line at `NOW` is recorded.
+fn stamped(text: &str) -> String {
+    with_history(text, &[&format!("- {NOW} edited")])
+}
+
 #[test]
 fn unchanged_file_gets_users_bytes() {
     let (_tmp, env, board, p) = copy();
@@ -65,7 +71,7 @@ fn unchanged_file_gets_users_bytes() {
     let edited = c0.replace(TITLE, NEW_TITLE);
     let m = merge_edit(&env, &board, w12(), c0.as_bytes(), edited.as_bytes()).unwrap();
     assert!(m.written);
-    assert_eq!(fs::read_to_string(&p).unwrap(), edited);
+    assert_eq!(fs::read_to_string(&p).unwrap(), stamped(&edited));
 }
 
 #[test]
@@ -77,7 +83,10 @@ fn note_parked_meanwhile_survives_edit() {
     let edited = c0.replace(TITLE, NEW_TITLE);
     let m = merge_edit(&env, &board, w12(), c0.as_bytes(), edited.as_bytes()).unwrap();
     assert_eq!(m.added_notes, 1);
-    assert_eq!(fs::read_to_string(&p).unwrap(), format!("{edited}{b}"));
+    assert_eq!(
+        fs::read_to_string(&p).unwrap(),
+        stamped(&format!("{edited}{b}"))
+    );
 }
 
 #[test]
@@ -89,7 +98,10 @@ fn two_notes_in_one_second_are_both_kept() {
     let edited = c0.replace(TITLE, NEW_TITLE);
     let m = merge_edit(&env, &board, w12(), c0.as_bytes(), edited.as_bytes()).unwrap();
     assert_eq!(m.added_notes, 2);
-    assert_eq!(fs::read_to_string(&p).unwrap(), format!("{edited}{b1}{b2}"));
+    assert_eq!(
+        fs::read_to_string(&p).unwrap(),
+        stamped(&format!("{edited}{b1}{b2}"))
+    );
 }
 
 #[test]
@@ -105,7 +117,7 @@ fn note_deleted_by_user_stays_deleted() {
     merge_edit(&env, &board, w12(), c0.as_bytes(), edited.as_bytes()).unwrap();
     let after = fs::read_to_string(&p).unwrap();
     assert!(!after.contains("2026-10-08T10:31:05+03:00 auto"), "{after}");
-    assert_eq!(after, format!("{edited}{b}"));
+    assert_eq!(after, stamped(&format!("{edited}{b}")));
 }
 
 #[test]
@@ -116,7 +128,10 @@ fn file_column_kept_when_user_left_column() {
     let edited = c0.replace(TITLE, NEW_TITLE);
     merge_edit(&env, &board, w12(), c0.as_bytes(), edited.as_bytes()).unwrap();
     let after = fs::read_to_string(&p).unwrap();
-    assert_eq!(after, edited.replace("column: Doing", "column: Done"));
+    assert_eq!(
+        after,
+        stamped(&edited.replace("column: Doing", "column: Done"))
+    );
 }
 
 #[test]
@@ -180,4 +195,73 @@ fn ts7_6_read_only_edit_with_notes_to_merge_writes_nothing() {
     let err = merge_edit(&env, &board, w12(), c0.as_bytes(), edited.as_bytes()).unwrap_err();
     assert!(matches!(err, Error::Unreadable(_)), "{err:?}");
     assert_eq!(fs::read_to_string(&p).unwrap(), f);
+}
+
+#[test]
+fn saved_change_records_edited() {
+    let (_tmp, env, board, p) = copy();
+    let c0 = fs::read_to_string(&p).unwrap();
+    let edited = c0.replace(TITLE, NEW_TITLE);
+    merge_edit(&env, &board, w12(), c0.as_bytes(), edited.as_bytes()).unwrap();
+    let after = fs::read_to_string(&p).unwrap();
+    let history = after.split_once("## History\n").unwrap().1;
+    assert_eq!(
+        history.split_once("## Timeline\n").unwrap().0,
+        format!("\n- {NOW} edited\n\n")
+    );
+}
+
+#[test]
+fn column_changed_in_editor_records_only_edited() {
+    let (_tmp, env, board, p) = copy();
+    let c0 = fs::read_to_string(&p).unwrap();
+    let edited = c0.replace("column: Doing", "column: Done");
+    merge_edit(&env, &board, w12(), c0.as_bytes(), edited.as_bytes()).unwrap();
+    assert_eq!(fs::read_to_string(&p).unwrap(), stamped(&edited));
+}
+
+#[test]
+fn move_recorded_meanwhile_is_kept_before_edited() {
+    let (_tmp, env, board, p) = copy();
+    let c0 = fs::read_to_string(&p).unwrap();
+    let at = |t: &str| parse_stamp(t, &TimeZone::UTC).unwrap();
+    let mut mover = env.clone();
+    mover.now = at("2026-10-08T11:53:00+03:00");
+    move_card(&mover, &board, w12(), "Done").unwrap();
+    let edited = c0.replace(TITLE, NEW_TITLE);
+    let mut saver = env.clone();
+    saver.now = at("2026-10-08T11:54:00+03:00");
+    merge_edit(&saver, &board, w12(), c0.as_bytes(), edited.as_bytes()).unwrap();
+    let lines = [
+        "- 2026-10-08T11:53:00+03:00 moved Doing -> Done",
+        "- 2026-10-08T11:54:00+03:00 edited",
+    ];
+    assert_eq!(
+        fs::read_to_string(&p).unwrap(),
+        with_history(&edited.replace("column: Doing", "column: Done"), &lines)
+    );
+}
+
+#[test]
+fn edit_of_card_with_history_adds_edited_after_its_last_line() {
+    let (_tmp, env, board, p) = copy();
+    let created = format!("- {NOW} created in Todo");
+    let c0 = with_history(&fs::read_to_string(&p).unwrap(), &[&created]);
+    fs::write(&p, &c0).unwrap();
+    let edited = c0.replace(TITLE, NEW_TITLE);
+    merge_edit(&env, &board, w12(), c0.as_bytes(), edited.as_bytes()).unwrap();
+    assert_eq!(
+        fs::read_to_string(&p).unwrap(),
+        edited.replace(&created, &format!("{created}\n- {NOW} edited"))
+    );
+}
+
+#[test]
+fn read_only_save_is_written_as_is_without_edited() {
+    let (_tmp, env, board, p) = copy();
+    let c0 = fs::read_to_string(&p).unwrap();
+    let edited = c0.replace(TITLE, &format!("{TITLE}<<<<<<< HEAD\n"));
+    let m = merge_edit(&env, &board, w12(), c0.as_bytes(), edited.as_bytes()).unwrap();
+    assert!(m.written);
+    assert_eq!(fs::read_to_string(&p).unwrap(), edited);
 }

@@ -309,8 +309,11 @@ fn park_inside_herdr_records_pane_tab_workspace() {
         place_line(&s),
         "<!-- where: cwd=<sandbox>/elsewhere pane=w4V:p9 tab=w4V:t1 workspace=w4V session=s1 -->"
     );
-    // No moved-pane check, so park calls no herdr.
-    assert!(common::fake_herdr::calls(&s.root().join("home")).is_empty());
+    // No moved-pane check: park asks herdr only for the pane's title, the session's name.
+    assert_eq!(
+        common::fake_herdr::calls(&s.root().join("home")),
+        ["pane get w4V:p9"]
+    );
 }
 
 #[test]
@@ -403,13 +406,13 @@ fn inside_herdr_falls_back_to_pane_session() {
 }
 
 #[test]
-fn valid_env_session_never_calls_herdr() {
+fn valid_env_session_asks_herdr_only_for_the_pane_title() {
     let mut s = sandbox();
     in_herdr(&mut s, "pane-session");
     let sc = s.scenario_mut();
     *sc = sc.clone().session("b");
     park_session(&s, &[]);
-    assert!(herdr_calls(&s).is_empty());
+    assert_eq!(herdr_calls(&s), ["pane get w4V:p9"]);
 }
 
 #[test]
@@ -604,4 +607,36 @@ fn ts6_3_failed_command_sets_no_reference() {
     let env = sandbox_env(&mut s);
     assert!(read_reference(&env, "s1").is_none());
     assert!(!reference_path(&env, "s1").unwrap().exists());
+}
+
+#[test]
+fn park_inside_herdr_saves_the_pane_title_as_the_session_name() {
+    let mut s = sandbox();
+    in_herdr(&mut s, "pane-titled");
+    let args = ["park", "--card", "W-12", "--session", "s1"];
+    park(&s, &args, "Doing: x", "elsewhere", 0);
+    let env = sandbox_env(&mut s);
+    let r = read_reference(&env, "s1").expect("reference for s1");
+    assert_eq!(r.name.as_deref(), Some("invoice v13"));
+    assert_eq!(herdr_calls(&s), ["pane get w4V:p9"]);
+}
+
+#[test]
+fn link_succeeds_without_a_name_when_herdr_fails() {
+    let mut s = sandbox();
+    in_herdr(&mut s, "herdr-error");
+    s.cmd(&["link", "W-12", "--session", "s1"]).assert().code(0);
+    let env = sandbox_env(&mut s);
+    let r = read_reference(&env, "s1").expect("reference for s1");
+    assert_eq!(r.card.to_string(), "W-12");
+    assert_eq!(r.name, None);
+}
+
+#[test]
+fn park_outside_herdr_saves_no_name_and_calls_no_herdr() {
+    let mut s = sandbox();
+    park_sets_reference(&s);
+    let env = sandbox_env(&mut s);
+    assert_eq!(read_reference(&env, "s1").unwrap().name, None);
+    assert!(herdr_calls(&s).is_empty());
 }

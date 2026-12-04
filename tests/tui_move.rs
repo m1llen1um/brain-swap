@@ -5,6 +5,7 @@ mod common;
 use brain_swap::core::keys::KeyMap;
 use brain_swap::core::model::CardId;
 use brain_swap::tui::app::{App, Effect, Input, Mode, Selection};
+use common::bytes::with_history;
 use common::tui::{TuiFixture, key, press};
 use std::fs;
 
@@ -54,20 +55,6 @@ fn ts7_3_l_on_last_configured_column_does_nothing() {
 }
 
 #[test]
-fn ts4_7_moves_from_extra_column_target_first_column() {
-    let mut app = TuiFixture::new(Some("hand_edit")).app();
-    let extra = app
-        .board
-        .column_list()
-        .iter()
-        .position(|c| c.name == "Doign (unknown)")
-        .unwrap();
-    app.sel = sel(extra, "W-13");
-    assert_eq!(press(&mut app, &["H"]), [mv("W-13", "Todo")]);
-    assert_eq!(press(&mut app, &["L"]), [mv("W-13", "Todo")]);
-}
-
-#[test]
 fn move_without_selected_card_does_nothing() {
     let mut app = TuiFixture::new(None).app();
     assert_eq!(app.sel.card, None);
@@ -85,6 +72,21 @@ fn moved_card_stays_selected() {
     assert_eq!(rt.app().sel, sel(1, "W-11"));
     assert_eq!(rt.app().status, None);
     assert_eq!(rt.app().mode, Mode::Board);
+}
+
+#[test]
+fn tui_move_records_moved_in_history() {
+    let fx = TuiFixture::new(Some("work_example"));
+    let (mut rt, _, _) = fx.runtime(80, 24);
+    let path = fx.board_dir.join("W-11.md");
+    let before = fs::read_to_string(&path).unwrap();
+    rt.dispatch(Input::Key(key("L")));
+    let moved = before.replacen("column: Todo\n", "column: Doing\n", 1);
+    let line = "- 2026-10-08T11:52:00+03:00 moved Todo -> Doing";
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        with_history(&moved, &[line])
+    );
 }
 
 #[test]

@@ -1,8 +1,10 @@
 //! Every write to a board.
 
+use crate::core::board::TRASH_DIR;
+use crate::core::board_file::ColumnOp;
 use crate::core::env::{Env, encode_file_name};
 use crate::core::error::{Error, Result};
-use crate::core::model::{Board, Card, CardId, NewCard, NewNote};
+use crate::core::model::{Board, Card, CardId, Event, NewCard, NewNote};
 use crate::core::template::Template;
 use crate::core::{board_file, card_file, failpoint, frontmatter, log, session};
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
@@ -170,14 +172,21 @@ pub fn create(env: &Env, board: &Board, req: &CreateRequest) -> Result<Created> 
     if !bf.writable {
         return Err(Error::Unreadable(bf.warnings.concat()));
     }
+    // Trashed cards keep their numbers.
     let mut highest = 0;
-    for e in fs::read_dir(&board.path).map_err(io)? {
-        let e = e.map_err(io)?;
-        if let Some(id) = CardId::from_file_name(&e.file_name().to_string_lossy())
-            && id.letter == bf.letter
-            && e.path().is_file()
-        {
-            highest = highest.max(id.number);
+    for dir in [board.path.clone(), board.path.join(TRASH_DIR)] {
+        let entries = match fs::read_dir(&dir) {
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            r => r.map_err(io)?,
+        };
+        for e in entries {
+            let e = e.map_err(io)?;
+            if let Some(id) = CardId::from_file_name(&e.file_name().to_string_lossy())
+                && id.letter == bf.letter
+                && e.path().is_file()
+            {
+                highest = highest.max(id.number);
+            }
         }
     }
     let mut n = bf.next.unwrap_or(1).max(highest + 1);
@@ -251,7 +260,7 @@ pub struct Moved {
     pub changed: bool,
 }
 
-/// Moves card `id` to `column`, re-reading its file inside the lock.
+/// Moves card `id` to `column` and records the move, re-reading its file inside the lock.
 pub fn move_card(env: &Env, board: &Board, id: CardId, column: &str) -> Result<Moved> {
     let column = board.column(column)?;
     let lock = lock_board(env, &board.path)?;
@@ -273,18 +282,19 @@ pub fn move_card(env: &Env, board: &Board, id: CardId, column: &str) -> Result<M
             changed: false,
         });
     }
-    let after = card_file::set_column(&name, &before, column)?;
-    write_atomic(
-        env,
-        &path,
-        &after,
-        &|a| verify_move(&before, a, column),
-        None,
-    )?;
+    let moved = card_file::set_column(&name, &before, column)?;
+    let from = board.column(&card.column).unwrap_or(&card.column);
+    let event = Event::Moved(from.to_string(), column.to_string());
+    let line = card_file::history_line(&env.now, &event);
+    let a = card_file::append_history(&name, &moved, &line)?;
+    let verify = |after: &[u8]| {
+        verify_move(&before, &moved, column) && spliced(&moved, after, a.inserted.clone())
+    };
+    write_atomic(env, &path, &a.bytes, &verify, None)?;
     drop(lock);
     cleanup(env, &board.path);
     Ok(Moved {
-        card: parse(&after),
+        card: parse(&a.bytes),
         changed: true,
     })
 }
@@ -311,6 +321,211 @@ pub fn verify_move(before: &[u8], after: &[u8], column: &str) -> bool {
     r2 && parsed.column == column
 }
 
+// Columns.
+
+/// Applies `op` to the columns of `board.md` and the cards as they are inside the lock, never
+/// as `board` was loaded. A removed column must hold no card. A rename first sets `column:` in
+/// every card of the column, keeping each file's mtime so the activity order stays; it records
+/// no event, and a read-only card refuses the whole rename.
+pub fn edit_columns(env: &Env, board: &Board, op: &ColumnOp) -> Result<()> {
+    let lock = lock_board(env, &board.path)?;
+    let md_path = board.path.join("board.md");
+    let md = match fs::read(&md_path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        r => Some(r.map_err(io)?),
+    };
+    let bf = board_file::parse(&board.name, md.as_deref());
+    if !bf.writable {
+        return Err(Error::Unreadable(bf.warnings.concat()));
+    }
+    let columns = board_file::apply(&bf.columns, op)?;
+    let current = crate::core::board::load(&board.name, &board.path, env)?;
+    if let ColumnOp::Remove { name } = op {
+        let name = current.column(name)?;
+        if current.cards.iter().any(|c| c.column == name) {
+            return Err(Error::InvalidInput(format!("{name} has cards")));
+        }
+    }
+    if let ColumnOp::Rename { from, to } = op {
+        let (from, to) = (current.column(from)?, to.trim());
+        let mut cards = Vec::new();
+        for c in current.cards.iter().filter(|c| c.column == from) {
+            let name = c.id.file_name();
+            let bytes = fs::read(&c.path).map_err(io)?;
+            card_file::check_writable(&name, &bytes)?;
+            cards.push((c, name, bytes));
+        }
+        for (c, name, before) in cards {
+            let mtime = fs::metadata(&c.path).and_then(|m| m.modified());
+            let after = card_file::set_column(&name, &before, to)?;
+            let verify = |b: &[u8]| verify_move(&before, b, to);
+            write_atomic(env, &c.path, &after, &verify, None)?;
+            // Best effort: the card is already in its renamed column.
+            if let Ok(t) = mtime {
+                let _ = File::options()
+                    .write(true)
+                    .open(&c.path)
+                    .and_then(|f| f.set_modified(t));
+            }
+        }
+    }
+    let bytes = board_file::set_columns(md.as_deref(), &columns)?;
+    let verify = |b: &[u8]| board_file::parse(&board.name, Some(b)).columns == columns;
+    write_atomic(env, &md_path, &bytes, &verify, None)?;
+    drop(lock);
+    cleanup(env, &board.path);
+    Ok(())
+}
+
+// Trash.
+
+/// Records `trashed` on card `id` and moves its file into the trash folder, re-reading it
+/// inside the lock; a card of that ID already in the trash is never replaced.
+pub fn trash_card(env: &Env, board: &Board, id: CardId) -> Result<()> {
+    let lock = lock_board(env, &board.path)?;
+    let name = id.file_name();
+    let path = board.path.join(&name);
+    let before = match fs::read(&path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            return Err(Error::NotFound(format!("{id} not found")));
+        }
+        r => r.map_err(io)?,
+    };
+    let line = card_file::history_line(&env.now, &Event::Trashed);
+    let a = card_file::append_history(&name, &before, &line)?;
+    let trash = board.path.join(TRASH_DIR);
+    let target = trash.join(&name);
+    if target.exists() {
+        return Err(Error::Io(format!("{} already exists", target.display())));
+    }
+    fs::create_dir_all(&trash).map_err(io)?;
+    let verify = |after: &[u8]| spliced(&before, after, a.inserted.clone());
+    write_atomic(env, &path, &a.bytes, &verify, None)?;
+    fs::rename(&path, &target).map_err(io)?;
+    drop(lock);
+    cleanup(env, &board.path);
+    Ok(())
+}
+
+/// Sets `column` on trashed card `id`, records `restored` and moves its file back into the
+/// board folder, re-reading it inside the lock; a card of that ID on the board is never replaced.
+pub fn restore_card(env: &Env, board: &Board, id: CardId, column: &str) -> Result<Card> {
+    let column = board.column(column)?;
+    let lock = lock_board(env, &board.path)?;
+    let name = id.file_name();
+    let path = board.path.join(TRASH_DIR).join(&name);
+    let before = match fs::read(&path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            return Err(Error::NotFound(format!("{id} not found")));
+        }
+        r => r.map_err(io)?,
+    };
+    let moved = card_file::set_column(&name, &before, column)?;
+    let line = card_file::history_line(&env.now, &Event::Restored);
+    let a = card_file::append_history(&name, &moved, &line)?;
+    let target = board.path.join(&name);
+    if target.exists() {
+        return Err(Error::Io(format!("{} already exists", target.display())));
+    }
+    let verify = |after: &[u8]| {
+        verify_move(&before, &moved, column) && spliced(&moved, after, a.inserted.clone())
+    };
+    write_atomic(env, &path, &a.bytes, &verify, None)?;
+    fs::rename(&path, &target).map_err(io)?;
+    drop(lock);
+    cleanup(env, &board.path);
+    Ok(card_file::parse(id, &target, &a.bytes, &board.meta.columns[0], &env.tz).card)
+}
+
+// Todo items.
+
+/// The todo items of card bytes `b`, each as its box state and text.
+fn todo_items(b: &[u8]) -> Vec<(bool, String)> {
+    let id = CardId {
+        letter: 'X',
+        number: 1,
+    };
+    let card = card_file::parse(id, Path::new(""), b, "", &TimeZone::UTC).card;
+    let items = card_file::todos(&card.body).into_iter();
+    items.map(|t| (t.done, t.text)).collect()
+}
+
+/// The verify step for a toggle: `after` differs from `before` in one byte, which flips item
+/// `index` and leaves every other item as it was.
+pub fn verify_toggle(before: &[u8], after: &[u8], index: usize) -> bool {
+    let differ = before.iter().zip(after).filter(|(x, y)| x != y).count();
+    let mut want = todo_items(before);
+    if let Some(item) = want.get_mut(index) {
+        item.0 = !item.0;
+    }
+    before.len() == after.len() && differ == 1 && todo_items(after) == want
+}
+
+/// The verify step for an added item: `after` equals `before` outside `inserted` and holds one
+/// more item, open and reading `text`, after the others.
+pub fn verify_add(before: &[u8], after: &[u8], inserted: Range<usize>, text: &str) -> bool {
+    let mut want = todo_items(before);
+    want.push((false, text.trim().to_string()));
+    spliced(before, after, inserted) && todo_items(after) == want
+}
+
+/// Applies `change` to card `id` as read inside the lock and records `edited` in the same write;
+/// `verify` checks the changed bytes against the bytes read.
+fn change_card(
+    env: &Env,
+    board: &Board,
+    id: CardId,
+    failpoint: &str,
+    change: &dyn Fn(&str, &[u8]) -> Result<card_file::Appended>,
+    verify: &dyn Fn(&[u8], &card_file::Appended) -> bool,
+) -> Result<Card> {
+    let lock = lock_board(env, &board.path)?;
+    let name = id.file_name();
+    let path = board.path.join(&name);
+    let before = match fs::read(&path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            return Err(Error::NotFound(format!("{id} not found")));
+        }
+        r => r.map_err(io)?,
+    };
+    let changed = change(&name, &before)?;
+    let line = card_file::history_line(&env.now, &Event::Edited);
+    let a = card_file::append_history(&name, &changed.bytes, &line)?;
+    let check = |after: &[u8]| {
+        verify(&before, &changed) && spliced(&changed.bytes, after, a.inserted.clone())
+    };
+    write_atomic(env, &path, &a.bytes, &check, Some(failpoint))?;
+    drop(lock);
+    cleanup(env, &board.path);
+    Ok(card_file::parse(id, &path, &a.bytes, &board.meta.columns[0], &env.tz).card)
+}
+
+/// Flips the box of todo item `index` of card `id`, which must still read `text`, and records
+/// `edited`.
+pub fn toggle_todo(env: &Env, board: &Board, id: CardId, index: usize, text: &str) -> Result<Card> {
+    let change = |name: &str, b: &[u8]| {
+        Ok(card_file::Appended {
+            bytes: card_file::toggle_todo(name, b, index, text)?,
+            inserted: 0..0,
+            warnings: Vec::new(),
+        })
+    };
+    let verify = |b: &[u8], a: &card_file::Appended| verify_toggle(b, &a.bytes, index);
+    change_card(env, board, id, "toggle:after_tmp", &change, &verify)
+}
+
+/// Adds the open todo item `text` to card `id` after its last item, or under a new `## Todo`
+/// heading, and records `edited`.
+pub fn add_todo(env: &Env, board: &Board, id: CardId, text: &str) -> Result<Card> {
+    if text.trim().is_empty() {
+        return Err(Error::InvalidInput("empty todo item".to_string()));
+    }
+    let change = |name: &str, b: &[u8]| card_file::add_todo(name, b, text);
+    let verify =
+        |b: &[u8], a: &card_file::Appended| verify_add(b, &a.bytes, a.inserted.clone(), text);
+    change_card(env, board, id, "todo:after_tmp", &change, &verify)
+}
+
 // Park.
 
 /// A parked card re-read from the written bytes, and the splice warnings.
@@ -320,14 +535,18 @@ pub struct Parked {
     pub warnings: Vec<String>,
 }
 
-/// The verify step for park: `after` holds exactly one more note and equals `before` outside `inserted`.
-pub fn verify_park(before: &[u8], after: &[u8], inserted: Range<usize>) -> bool {
-    let notes = |b: &[u8]| card_file::note_blocks(&String::from_utf8_lossy(b)).len();
+/// `after` equals `before` outside `inserted`, the only bytes it adds.
+fn spliced(before: &[u8], after: &[u8], inserted: Range<usize>) -> bool {
     let (s, e) = (inserted.start, inserted.end);
     after.len() == before.len() + inserted.len()
         && after.get(..s) == before.get(..s)
         && after.get(e..) == before.get(s..)
-        && notes(after) == notes(before) + 1
+}
+
+/// The verify step for park: `after` holds exactly one more note and equals `before` outside `inserted`.
+pub fn verify_park(before: &[u8], after: &[u8], inserted: Range<usize>) -> bool {
+    let notes = |b: &[u8]| card_file::note_blocks(&String::from_utf8_lossy(b)).len();
+    spliced(before, after, inserted) && notes(after) == notes(before) + 1
 }
 
 /// Appends `note` to card `id` under the board lock, re-reading the file inside it.
@@ -367,7 +586,8 @@ pub struct Merged {
 
 /// Writes the editor's bytes `edited` over card `id`, merging what changed on disk since `c0`.
 /// The only store function that writes bytes it did not splice itself: the user's bytes, plus
-/// the note blocks parked meanwhile, plus the file's column line when only the file changed it.
+/// the note blocks parked meanwhile, plus the file's column line when only the file changed it,
+/// plus the history lines recorded meanwhile and an `edited` line stamped `env.now`.
 pub fn merge_edit(
     env: &Env,
     board: &Board,
@@ -414,8 +634,23 @@ pub fn merge_edit(
     let f_column = column(&f_text).filter(|c| {
         f != c0 && column(&text(edited)) == column(&c0_text) && Some(c) != column(&c0_text).as_ref()
     });
-    if !added.is_empty() || f_column.is_some() {
-        card_file::check_writable(&name, edited)?;
+    let mut history: Vec<String> = if f == c0 {
+        Vec::new()
+    } else {
+        let old = card_file::history_lines(&c0_text);
+        card_file::history_lines(&f_text)
+            .into_iter()
+            .filter(|l| !old.contains(l))
+            .map(String::from)
+            .collect()
+    };
+    let writable = card_file::check_writable(&name, edited);
+    if !added.is_empty() || f_column.is_some() || !history.is_empty() {
+        writable.clone()?;
+    }
+    // Read-only bytes with nothing to merge are written as saved, without an `edited` line.
+    if writable.is_ok() {
+        history.push(card_file::history_line(&env.now, &Event::Edited));
     }
     let mut out = edited.to_vec();
     for b in &added {
@@ -424,10 +659,13 @@ pub fn merge_edit(
     if let Some(c) = &f_column {
         out = frontmatter::set(&out, "column", c)?;
     }
+    for line in &history {
+        out = card_file::append_history(&name, &out, line)?.bytes;
+    }
     let lf = |s: &str| s.replace("\r\n", "\n");
     let verify = |b: &[u8]| {
         let t = lf(&text(b));
-        added.iter().all(|a| t.contains(&lf(a)))
+        added.iter().chain(&history).all(|a| t.contains(&lf(a)))
     };
     write_atomic(env, &path, &out, &verify, Some("edit:after_tmp"))?;
     drop(lock);

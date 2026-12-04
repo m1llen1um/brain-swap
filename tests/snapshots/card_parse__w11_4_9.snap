@@ -17,6 +17,7 @@ Card {
         2026-10-08T11:40:00+03:00[+03:00],
     ),
     body: "\n## Symptom\n\n## Expected\n\n## Repro\n\n## Context\n\n",
+    history: "",
     notes: [],
     writable: true,
     mtime: None,

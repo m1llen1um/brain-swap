@@ -1,0 +1,27 @@
+---
+source: tests/tui_detail.rs
+expression: text
+---
+ W-12  migrate invoices to v13                     Doing · last park 39 min ago
+╭ Sections ───────╮ ╭ Latest note  2/2 · 39 min ago ───────────────────────────╮
+│ Todo        0/0 │ │ Doing      migration test passes on staging              │
+│ Sessions      0 │ │ Next       open the MR, ask the DBA for the v13 deploy   │
+│ Timeline      1 │ │            list                                          │
+│ Goal            │ │ Watch out  nothing new                                   │
+│ Context         │ ╰───────────── /home/smilen/Work/ati.billing · pane w4V:p9 ╯
+│                 │ ╭ Todo 0/0 ────────────────────────────────────────────────╮
+│                 │ │ no todo items                                            │
+│                 │ │                                                          │
+│                 │ │                                                          │
+│                 │ │                                                          │
+│                 │ │                                                          │
+│                 │ │                                                          │
+│                 │ │                                                          │
+│                 │ │                                                          │
+│                 │ │                                                          │
+│                 │ │                                                          │
+│                 │ │                                                          │
+│                 │ │                                                          │
+│                 │ │                                                          │
+╰─────────────────╯ ╰──────────────────────────────────────────────────────────╯
+ r resume  p park  tab section  space toggle  a add  e edit  m move      ? help

@@ -10,12 +10,14 @@ pub struct Failpoint {
     pub abort: bool,
 }
 
-pub const NAMES: [&str; 5] = [
+pub const NAMES: [&str; 7] = [
     "create:after_next",
     "create:after_tmp",
     "create:after_link",
     "park:after_tmp",
     "edit:after_tmp",
+    "toggle:after_tmp",
+    "todo:after_tmp",
 ];
 
 /// Stops the caller at `name` when `env.failpoint` names it; a no-op without the feature.

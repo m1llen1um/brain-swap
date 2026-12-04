@@ -2,23 +2,26 @@
 source: tests/tui_board.rs
 expression: "rows(&buf).join(\"\\n\")"
 ---
- work  ~/.local/share/brain-swap/work                                    ? help
- > Todo (2)                Doing (1)                 Done (1)
- W-20 spike on caching     W-12 migrate invoices to  W-9 bump rust-version to
-   no note                   39 min  open the MR, a    1 d  nothing left
- W-11 invoice PDF shows t
-   no note
-
-
-
-
-
-
-
-
-
-
-
-
- ------------------------------------------------------------------------------
- W-20 no note yet
+ work   ~/.local/share/brain-swap/work                                  4 cards
+╭ Todo 2 ────────────────╮ ╭ Doing 1 ───────────────╮ ╭ Done 1 ────────────────╮
+│ W-20 spike on caching  │ │ W-12 migrate invoices  │ │ W-9 bump rust-version  │
+│   no note              │ │      to v13            │ │     to 1.89            │
+│ W-11 invoice PDF shows │ │   39 min  open the MR… │ │   1 d  nothing left    │
+│      the wrong VAT     │ │                        │ │                        │
+│   no note              │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+╰────────────────────────╯ ╰────────────────────────╯ ╰────────────────────────╯
+╭ Latest note  W-20 ───────────────────────────────────────────────────────────╮
+│ no note yet                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ o open  r resume  n new  e edit  d delete  t trash  b board  q quit     ? help

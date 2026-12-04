@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
 use super::app::Outcome;
-use super::runtime::TerminalGuard;
+use super::runtime::{Clock, TerminalGuard};
 use crate::core::env::Env;
 use crate::core::model::{Board, CardId};
 use crate::core::store::merge_edit;
+use crate::core::time::whole_second;
 
 pub trait Launcher {
     fn launch(&mut self, argv: &[String]) -> io::Result<ExitStatus>;
@@ -45,8 +46,8 @@ pub fn editor_argv(config_editor: &str, env: &Env, copy: &Path) -> Vec<String> {
     argv
 }
 
-/// Copies `C0`, runs the editor on the copy between `leave` and `enter`, merges a zero-exit save.
-/// Holds no lock: only `merge_edit` takes one.
+/// Copies `C0`, runs the editor on the copy between `leave` and `enter`, merges a zero-exit save
+/// stamped by `clock` when the editor exits. Holds no lock: only `merge_edit` takes one.
 pub fn edit_card(
     env: &Env,
     board: &Board,
@@ -54,8 +55,9 @@ pub fn edit_card(
     config_editor: &str,
     launcher: &mut dyn Launcher,
     guard: &mut dyn TerminalGuard,
+    clock: &dyn Clock,
 ) -> Outcome {
-    edit(env, board, id, config_editor, launcher, guard)
+    edit(env, board, id, config_editor, launcher, guard, clock)
         .unwrap_or_else(|e| Outcome::Failed(e.to_string()))
 }
 
@@ -66,6 +68,7 @@ fn edit(
     config_editor: &str,
     launcher: &mut dyn Launcher,
     guard: &mut dyn TerminalGuard,
+    clock: &dyn Clock,
 ) -> io::Result<Outcome> {
     let c0 = match fs::read(board.path.join(id.file_name())) {
         Err(e) if e.kind() == ErrorKind::NotFound => {
@@ -89,7 +92,12 @@ fn edit(
         return Ok(Outcome::Failed(format!("editor: {why}")));
     }
     let edited = fs::read(&copy)?;
-    Ok(match merge_edit(env, board, id, &c0, &edited) {
+    // Stamped at save, so `edited` follows the events recorded while the editor ran.
+    let env = Env {
+        now: whole_second(clock.now()),
+        ..env.clone()
+    };
+    Ok(match merge_edit(&env, board, id, &c0, &edited) {
         Ok(_) => {
             fs::remove_file(&copy)?;
             Outcome::Edited(id)

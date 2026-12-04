@@ -14,6 +14,7 @@ expression: parsed
         template: None,
         created: None,
         body: "\ncaf� body\n\n",
+        history: "",
         notes: [],
         writable: false,
         mtime: None,

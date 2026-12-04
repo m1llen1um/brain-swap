@@ -1,9 +1,10 @@
-//! The one process boundary of the herdr adapter: herdr runs through its CLI only.
+//! The one process boundary of the adapters: herdr runs through its CLI only, the URL opener
+//! and the clipboard tool through their programs.
 
 use crate::core::env::Env;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -122,6 +123,106 @@ fn drain(stream: Option<impl Read + Send + 'static>) -> mpsc::Receiver<String> {
         let _ = tx.send(String::from_utf8_lossy(&buf).into_owned());
     });
     rx
+}
+
+/// Waits for `child` on a thread of its own, so it never blocks the caller nor stays a zombie.
+fn reap(mut child: Child) {
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
+}
+
+/// Opens a URL with the desktop's handler; object safe, so the TUI takes a `Box<dyn Opener>`.
+pub trait Opener {
+    fn open(&self, url: &str) -> std::io::Result<()>;
+}
+
+/// The URL opener of `os`, as `std::env::consts::OS` names it: `open` on macOS, else `xdg-open`.
+pub fn opener_program(os: &str) -> &'static str {
+    match os {
+        "macos" => "open",
+        _ => "xdg-open",
+    }
+}
+
+/// Runs `argv` with the URL appended, stdio closed, and does not wait for it: a browser may
+/// keep the opener running.
+#[derive(Clone, Debug)]
+pub struct ProcessOpener {
+    pub argv: Vec<String>,
+}
+
+impl Default for ProcessOpener {
+    fn default() -> ProcessOpener {
+        ProcessOpener {
+            argv: vec![opener_program(std::env::consts::OS).to_string()],
+        }
+    }
+}
+
+impl Opener for ProcessOpener {
+    fn open(&self, url: &str) -> std::io::Result<()> {
+        let child = Command::new(&self.argv[0])
+            .args(&self.argv[1..])
+            .arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        reap(child);
+        Ok(())
+    }
+}
+
+/// Puts text on the clipboard; `false` when no clipboard tool could be started.
+pub trait Clipboard {
+    fn copy(&self, text: &str) -> bool;
+}
+
+/// The clipboard tools, in the order tried.
+pub const CLIPBOARD_TOOLS: [&[&str]; 3] = [
+    &["wl-copy"],
+    &["xclip", "-selection", "clipboard"],
+    &["pbcopy"],
+];
+
+/// Pipes the text to the first of `tools` that starts, stdout and stderr closed, and does not
+/// wait for it: `wl-copy` and `xclip` stay to serve the selection.
+#[derive(Clone, Debug)]
+pub struct ProcessClipboard {
+    pub tools: Vec<Vec<String>>,
+}
+
+impl Default for ProcessClipboard {
+    fn default() -> ProcessClipboard {
+        let tools = CLIPBOARD_TOOLS.iter();
+        ProcessClipboard {
+            tools: tools
+                .map(|t| t.iter().map(|s| s.to_string()).collect())
+                .collect(),
+        }
+    }
+}
+
+impl Clipboard for ProcessClipboard {
+    fn copy(&self, text: &str) -> bool {
+        for argv in &self.tools {
+            let spawned = Command::new(&argv[0])
+                .args(&argv[1..])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+            let Ok(mut child) = spawned else { continue };
+            // Dropping stdin ends the text; a tool that exits early only loses it.
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            reap(child);
+            return true;
+        }
+        false
+    }
 }
 
 /// A scripted `Runner` for in-process tests; it never sleeps and never starts a process.

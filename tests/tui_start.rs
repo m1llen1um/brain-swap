@@ -7,7 +7,7 @@ use brain_swap::core::error::Error;
 use brain_swap::core::model::CardId;
 use brain_swap::tui::app::{App, Mode};
 use brain_swap::tui::{Prepared, TuiStart, gate, prepare, run};
-use common::tui::{TuiFixture, press, render, rows, write_card};
+use common::tui::{TuiFixture, edit_config, modal, press, render, write_card};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
@@ -27,14 +27,6 @@ fn prep(fx: &mut TuiFixture, loaded: Loaded, board: Option<&str>) -> Prepared {
     prepare(&mut fx.env, start).unwrap()
 }
 
-/// Replaces `from` with `to` in the fixture's config file.
-fn edit_config(fx: &TuiFixture, from: &str, to: &str) {
-    let path = fx.env.config_file();
-    let text = fs::read_to_string(&path).unwrap();
-    assert!(text.contains(from), "{from}");
-    fs::write(&path, text.replacen(from, to, 1)).unwrap();
-}
-
 /// A config file whose line 4 lacks its `=`.
 fn break_config(fx: &TuiFixture) {
     fs::write(
@@ -47,7 +39,7 @@ fn break_config(fx: &TuiFixture) {
 /// The Help rows after ` warnings:`.
 fn help_warnings(app: &mut App) -> Vec<String> {
     press(app, &["?"]);
-    let rows = rows(&render(app, 80, 40));
+    let rows = modal(&render(app, 80, 40));
     let at = rows.iter().position(|r| r == " warnings:").unwrap();
     rows[at + 1..]
         .iter()
@@ -165,10 +157,14 @@ fn ts11_log_inside_board_folder_is_dropped_with_warning() {
 
 #[test]
 fn ts11_first_load_warning_in_status_line() {
-    let mut fx = TuiFixture::new(Some("hand_edit"));
+    let mut fx = work_example();
+    std::fs::write(fx.board_dir.join("X-1.md"), "# other letter\n").unwrap();
     let l = loaded(&fx);
     let app = prep(&mut fx, l, None).app;
-    assert_eq!(app.status.as_deref(), Some("W-13: unknown column 'Doign'"));
+    assert_eq!(
+        app.status.as_deref(),
+        Some("X-1.md: letter X is not this board's W, ignored")
+    );
 }
 
 #[test]

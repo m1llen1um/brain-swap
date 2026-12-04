@@ -1,0 +1,27 @@
+---
+source: tests/tui_park_form.rs
+expression: "rows(&buf).join(\"\\n\")"
+---
+ W-15  park from detail                               Doing · last park 1 h ago
+╭ Sections ───────╮ ╭ Latest note  1/1 · 1 h ago · auto ───────────────────────╮
+│ Todo        0/0 │ │ Doing      two runs done                                 │
+│ Sessions      0 │ │            third run pending                             │
+│ Timeline      0 │ │ Next       b                                             │
+│                 │ │ Watch out                                                │
+│                 │ ╰─────────────────── /w/p · pane w4V:p9 · session 55583127 ╯
+│                 │ ╭ Todo 0/0 ────────────────────────────────────────────────╮
+│ ┌──────────────────────────────────────────────────────────────────────────┐ │
+│ │ park a note on W-15 park from detail                                     │ │
+│ │ Doing:      two runs done                                                │ │
+│ │             third run pending                                            │ │
+│ │>Next:       b                                                            │ │
+│ │ Watch out:                                                               │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                 │ │                                                          │
+│                 │ │                                                          │
+│                 │ │                                                          │
+│                 │ │                                                          │
+│                 │ │                                                          │
+│                 │ │                                                          │
+╰─────────────────╯ ╰──────────────────────────────────────────────────────────╯
+ r resume  p park  tab section  space toggle  a add  e edit  m move      ? help
