@@ -1,16 +1,20 @@
 //! `ProcessRunner` starts the herdr binary with plain arguments; 11: each call is logged.
+//! `ProcessOpener` and `ProcessClipboard` start a desktop tool and never wait for it.
 
 mod common;
 
 use brain_swap::adapters::herdr::CALL_TIMEOUT;
-use brain_swap::adapters::runner::{ProcessRunner, RunOutcome, RunResult, Runner};
+use brain_swap::adapters::runner::{
+    CLIPBOARD_TOOLS, Clipboard, Opener, ProcessClipboard, ProcessOpener, ProcessRunner, RunOutcome,
+    RunResult, Runner, opener_program,
+};
 use brain_swap::core::env::Env;
 use common::env::core_env;
 use common::spawn::{Scenario, command};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const NOW: &str = "2030-01-01T00:00:00+00:00";
 
@@ -312,4 +316,98 @@ fn ts11_no_log_without_brain_swap_log() {
         .map(|e| e.unwrap().file_name())
         .collect();
     assert_eq!(names, ["herdr"]);
+}
+
+/// The text of `path` once it holds a line, within 5 seconds.
+fn written(path: &Path) -> String {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(5) {
+        if let Ok(t) = fs::read_to_string(path)
+            && t.ends_with('\n')
+        {
+            return t;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("{} never written", path.display());
+}
+
+fn strings(argv: &[&str]) -> Vec<String> {
+    argv.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn opener_is_xdg_open_on_linux_and_open_on_macos() {
+    assert_eq!(opener_program("linux"), "xdg-open");
+    assert_eq!(opener_program("macos"), "open");
+    let want = opener_program(std::env::consts::OS);
+    assert_eq!(ProcessOpener::default().argv, [want]);
+}
+
+#[test]
+fn opener_passes_the_url_and_does_not_wait_for_the_program() {
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path().join("opened");
+    let script = format!("echo \"$0\" > {}; sleep 5", out.display());
+    let opener = ProcessOpener {
+        argv: strings(&["/bin/sh", "-c", &script]),
+    };
+    let start = Instant::now();
+    opener
+        .open("https://github.com/m1llen1um/brain-swap/pull/2")
+        .unwrap();
+    assert!(start.elapsed() < Duration::from_secs(2));
+    assert_eq!(
+        written(&out),
+        "https://github.com/m1llen1um/brain-swap/pull/2\n"
+    );
+}
+
+#[test]
+fn opener_without_the_program_fails() {
+    let opener = ProcessOpener {
+        argv: strings(&["/nonexistent/xdg-open"]),
+    };
+    assert!(opener.open("https://example.com").is_err());
+}
+
+#[test]
+fn clipboard_tools_are_wl_copy_then_xclip_then_pbcopy() {
+    assert_eq!(
+        CLIPBOARD_TOOLS,
+        [
+            &["wl-copy"][..],
+            &["xclip", "-selection", "clipboard"],
+            &["pbcopy"]
+        ]
+    );
+    let tools = ProcessClipboard::default().tools;
+    assert_eq!(tools[1], strings(&["xclip", "-selection", "clipboard"]));
+}
+
+#[test]
+fn clipboard_pipes_the_text_to_the_first_tool_that_starts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (first, second) = (tmp.path().join("first"), tmp.path().join("second"));
+    let clipboard = ProcessClipboard {
+        tools: vec![
+            strings(&["/nonexistent/wl-copy"]),
+            strings(&["/bin/sh", "-c", &format!("cat > {}", first.display())]),
+            strings(&["/bin/sh", "-c", &format!("cat > {}", second.display())]),
+        ],
+    };
+    assert!(clipboard.copy("Doing: a\nNext: b\n"));
+    assert_eq!(written(&first), "Doing: a\nNext: b\n");
+    assert!(!second.exists());
+}
+
+#[test]
+fn clipboard_without_any_tool_copies_nothing() {
+    let clipboard = ProcessClipboard {
+        tools: vec![
+            strings(&["/nonexistent/wl-copy"]),
+            strings(&["/nonexistent/pbcopy"]),
+        ],
+    };
+    assert!(!clipboard.copy("W-4"));
 }

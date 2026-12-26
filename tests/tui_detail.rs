@@ -1,291 +1,21 @@
-//! Opening the detail view.
+//! Card detail: the header, the sidebar of sections, the latest note and the section box.
 
 mod common;
 
+use brain_swap::adapters::herdr::LiveSession;
 use brain_swap::core::keys::KeyMap;
 use brain_swap::core::model::CardId;
-use brain_swap::tui::app::{App, Input, Mode, Selection, update};
-use common::tui::{TuiFixture, assert_no_colour, press, render, rows};
+use brain_swap::tui::app::{App, Detail, Effect, Input, Mode, Pick, Section, Selection, update};
+use common::tui::{TuiFixture, press, render, rows};
+use ratatui::buffer::Buffer;
+use ratatui::style::Color;
+use std::fs;
 
 const W12: CardId = CardId {
     letter: 'W',
     number: 12,
 };
-
-fn w12_detail() -> Mode {
-    Mode::Detail {
-        card: W12,
-        note: 1,
-        scroll: 0,
-    }
-}
-
-/// The `work_example` app with W-12 (Doing) selected.
-fn board_on_w12() -> App {
-    let mut app = TuiFixture::new(Some("work_example")).app();
-    app.sel = Selection {
-        column: 1,
-        card: Some(W12),
-    };
-    app
-}
-
-fn detail_on_w12() -> App {
-    let mut app = board_on_w12();
-    press(&mut app, &["o"]);
-    app
-}
-
-fn detail_rows() -> Vec<String> {
-    rows(&render(&detail_on_w12(), 80, 24))
-}
-
-#[test]
-fn open_shows_newest_note() {
-    let mut app = board_on_w12();
-    assert!(press(&mut app, &["o"]).is_empty());
-    assert_eq!(app.mode, w12_detail());
-}
-
-#[test]
-fn open_without_selected_card_does_nothing() {
-    let mut app = TuiFixture::new(None).app();
-    assert!(press(&mut app, &["o"]).is_empty());
-    assert_eq!(app.mode, Mode::Board);
-}
-
-#[test]
-fn detail_header_shows_id_title_column_and_board() {
-    let buf = render(&detail_on_w12(), 80, 24);
-    assert_eq!(rows(&buf)[0], " W-12 migrate invoices to v13 (Doing, work)");
-    assert_no_colour(&buf);
-}
-
-#[test]
-fn note_line_shows_indicator_stamp_and_age() {
-    assert_eq!(
-        detail_rows()[1],
-        " note 2/2, 2026-10-08T11:12:40+03:00, 39 min ago"
-    );
-}
-
-#[test]
-fn detail_shows_three_parts() {
-    assert_eq!(
-        detail_rows()[2..5],
-        [
-            " Doing:      migration test passes on staging",
-            " Next:       open the MR, ask the DBA for the v13 deploy list",
-            " Watch out:  nothing new",
-        ]
-    );
-}
-
-#[test]
-fn where_line_shows_cwd_and_pane() {
-    assert_eq!(
-        detail_rows()[5],
-        " Where: /home/smilen/Work/ati.billing (pane w4V:p9)"
-    );
-}
-
-#[test]
-fn ts5_2_quit_in_detail_returns_to_board() {
-    for k in ["q", "esc"] {
-        let mut app = detail_on_w12();
-        assert_eq!(app.mode, w12_detail(), "{k}");
-        assert!(press(&mut app, &[k]).is_empty(), "{k}");
-        assert_eq!(app.mode, Mode::Board, "{k}");
-        assert_eq!(app.sel.card, Some(W12), "{k}");
-    }
-}
-
-#[test]
-fn ts5_2_board_keys_do_nothing_in_detail() {
-    let mut app = detail_on_w12();
-    assert!(press(&mut app, &["n", "H", "L", "b", "l"]).is_empty());
-    assert_eq!(app.mode, w12_detail());
-}
-
-fn note_row(app: &App) -> String {
-    rows(&render(app, 80, 24))[1].clone()
-}
-
-/// The `detail` fixture with W-5 (Doing) selected, still on the board.
-fn board_on_w5() -> App {
-    let mut app = TuiFixture::new(Some("detail")).app();
-    app.sel = Selection {
-        column: 1,
-        card: Some(CardId {
-            letter: 'W',
-            number: 5,
-        }),
-    };
-    app
-}
-
-#[test]
-fn j_shows_older_note_and_k_newest_again() {
-    let mut app = detail_on_w12();
-    assert!(press(&mut app, &["j"]).is_empty());
-    let rows = rows(&render(&app, 80, 24));
-    assert_eq!(
-        rows[1],
-        " note 1/2, 2026-10-08T10:31:05+03:00, 1 h ago, auto"
-    );
-    assert_eq!(
-        rows[2],
-        " Doing:      switched InvoiceRepository to v13, unit tests green"
-    );
-    press(&mut app, &["k"]);
-    assert!(note_row(&app).starts_with(" note 2/2,"));
-}
-
-#[test]
-fn note_navigation_clamps() {
-    let mut app = detail_on_w12();
-    press(&mut app, &["k"]);
-    assert!(note_row(&app).starts_with(" note 2/2,"));
-    press(&mut app, &["j", "j"]);
-    assert!(note_row(&app).starts_with(" note 1/2,"));
-}
-
-#[test]
-fn indicator_counts_from_oldest() {
-    let mut app = board_on_w5();
-    for (k, want) in [
-        ("o", " note 3/3,"),
-        ("j", " note 2/3,"),
-        ("j", " note 1/3,"),
-    ] {
-        press(&mut app, &[k]);
-        assert!(note_row(&app).starts_with(want), "{k} {want}");
-    }
-}
-
-#[test]
-fn ts5_2_rebound_detail_keys() {
-    let mut app = detail_on_w12();
-    app.keys = KeyMap::build(&[("down".into(), vec!["x".into()])]).0;
-    press(&mut app, &["x"]);
-    assert!(note_row(&app).starts_with(" note 1/2,"));
-    press(&mut app, &["k"]);
-    assert!(press(&mut app, &["j"]).is_empty());
-    assert!(note_row(&app).starts_with(" note 2/2,"));
-}
-
-#[test]
-fn detail_note_snapshots() {
-    let mut app = board_on_w5();
-    press(&mut app, &["o"]);
-    let mut frames = vec![("3_120x40".to_string(), render(&app, 120, 40))];
-    for n in [3, 2, 1] {
-        frames.push((format!("{n}_80x24"), render(&app, 80, 24)));
-        press(&mut app, &["j"]);
-    }
-    for (name, buf) in frames {
-        assert_no_colour(&buf);
-        insta::assert_snapshot!(format!("detail_note_{name}"), rows(&buf).join("\n"));
-    }
-}
-
-fn detail_on_w5() -> App {
-    let mut app = board_on_w5();
-    press(&mut app, &["o"]);
-    app
-}
-
-fn scroll(app: &App) -> u16 {
-    match app.mode {
-        Mode::Detail { scroll, .. } => scroll,
-        _ => panic!("not in Detail: {:?}", app.mode),
-    }
-}
-
-/// The row right after the separator, the first body row.
-fn first_body_row(app: &App) -> String {
-    let rows = rows(&render(app, 80, 24));
-    let sep = rows.iter().position(|r| r.starts_with("---")).unwrap();
-    rows[sep + 1].clone()
-}
-
-#[test]
-fn body_follows_separator() {
-    let rows = rows(&render(&detail_on_w5(), 80, 24));
-    assert_eq!(rows[6], "-".repeat(80));
-    assert_eq!(rows[7..9], [" ## Question", " line 1"]);
-}
-
-#[test]
-fn scroll_down_moves_body_by_step() {
-    let mut app = detail_on_w5();
-    assert!(press(&mut app, &["ctrl+d"]).is_empty());
-    assert_eq!(scroll(&app), 10);
-    assert_eq!(first_body_row(&app), " line 10");
-}
-
-#[test]
-fn scroll_up_clamps_at_top() {
-    let mut app = detail_on_w5();
-    press(&mut app, &["ctrl+u"]);
-    assert_eq!(scroll(&app), 0);
-    press(&mut app, &["ctrl+d"]);
-    assert_eq!(scroll(&app), 10);
-    press(&mut app, &["ctrl+u"]);
-    assert_eq!(scroll(&app), 0);
-}
-
-#[test]
-fn scroll_down_clamps_at_last_line() {
-    let mut app = detail_on_w5();
-    press(&mut app, &["ctrl+d"; 6]);
-    let body = app.selected_card().unwrap().body.trim_end().to_string();
-    let lines: Vec<&str> = body.lines().collect();
-    assert_eq!(usize::from(scroll(&app)), lines.len() - 1);
-    assert_eq!(first_body_row(&app), format!(" {}", lines[lines.len() - 1]));
-    assert_eq!(first_body_row(&app), " line 40");
-}
-
-#[test]
-fn scroll_kept_when_changing_note() {
-    let mut app = detail_on_w5();
-    press(&mut app, &["ctrl+d", "j"]);
-    assert_eq!(scroll(&app), 10);
-    assert!(note_row(&app).starts_with(" note 2/3,"));
-}
-
-#[test]
-fn ts7_2_hint_line_shows_current_keys() {
-    let mut app = detail_on_w5();
-    assert_eq!(
-        rows(&render(&app, 80, 24))[22],
-        " j older  k newer  ctrl+d down  ctrl+u up  enter jump  e edit  ? help  q back"
-    );
-    app.keys = KeyMap::build(&[("down".into(), vec!["x".into()])]).0;
-    assert!(rows(&render(&app, 80, 24))[22].starts_with(" x older"));
-}
-
-#[test]
-fn wide_body_line_cut_not_wrapped() {
-    let fx = TuiFixture::new(Some("detail"));
-    let wide = "界".repeat(60);
-    let text = format!(
-        "---\ncolumn: Doing\n---\n# wide\n{wide}\nsecond\n\n## Timeline\n\n### 2026-10-08T11:40:00+03:00\n- Doing: d\n- Next: n\n- Watch out: w\n"
-    );
-    std::fs::write(fx.board_dir.join("W-7.md"), text).unwrap();
-    let mut app = fx.app();
-    app.mode = Mode::Detail {
-        card: CardId {
-            letter: 'W',
-            number: 7,
-        },
-        note: 0,
-        scroll: 0,
-    };
-    let rows = rows(&render(&app, 80, 24));
-    let at = rows.iter().position(|r| r.starts_with(" 界")).unwrap();
-    assert_eq!(rows[at + 1], " second");
-}
+const LIVE: &str = "55583127-a22a-49bc-a803-e777c377a595";
 
 fn w(number: u32) -> CardId {
     CardId {
@@ -294,120 +24,406 @@ fn w(number: u32) -> CardId {
     }
 }
 
-/// The `detail` fixture app in Detail on `W-<number>` at note index `note`.
-fn detail_at(fx: &TuiFixture, number: u32, note: usize) -> App {
-    let mut app = fx.app();
-    app.mode = Mode::Detail {
-        card: w(number),
-        note,
-        scroll: 0,
+/// The `work_example` app in card detail of W-12 (Doing; Goal, empty Acceptance, Context; two
+/// notes).
+fn detail_on_w12() -> App {
+    let mut app = TuiFixture::new(Some("work_example")).app();
+    app.sel = Selection {
+        column: 1,
+        card: Some(W12),
     };
+    press(&mut app, &["o"]);
     app
 }
 
-fn where_row(app: &App) -> String {
-    let rows = rows(&render(app, 80, 24));
-    rows.into_iter().find(|r| r.starts_with(" Where:")).unwrap()
+/// The `detail` fixture with W-4's file replaced by `text`, in card detail of W-4.
+fn detail_of(text: &str) -> App {
+    let fx = TuiFixture::new(Some("detail"));
+    fs::write(fx.board_dir.join("W-4.md"), text).unwrap();
+    let mut app = fx.app();
+    app.mode = Mode::Detail(Detail::open(fx.board().card(w(4)).unwrap()));
+    app
+}
+
+/// A W-4 card in Todo with `body` and no notes.
+fn card_with(body: &str) -> String {
+    format!("---\ncolumn: Todo\n---\n# tidy notes\n\n{body}\n\n## Timeline\n")
+}
+
+fn state(app: &App) -> &Detail {
+    match &app.mode {
+        Mode::Detail(d) => d,
+        m => panic!("not in Detail: {m:?}"),
+    }
+}
+
+/// The sidebar's rows (24 columns wide at 120x40): the text between its borders, from the row
+/// under its top border to the row above its bottom one, blank rows left out.
+fn sidebar(buf: &Buffer) -> Vec<String> {
+    let rows = rows(buf);
+    rows.iter()
+        .skip(2)
+        .map(|r| r.chars().take(24).collect::<String>())
+        .take_while(|r| !r.starts_with('╰'))
+        .map(|r| r.trim_matches('│').trim().to_string())
+        .filter(|r| !r.is_empty())
+        .collect()
+}
+
+/// The sidebar rows' names, without counts.
+fn names(buf: &Buffer) -> Vec<String> {
+    sidebar(buf)
+        .iter()
+        .map(|r| r.split_whitespace().next().unwrap_or("").to_string())
+        .collect()
+}
+
+/// The x where `text` starts on row `y`.
+fn col_of(buf: &Buffer, y: u16, text: &str) -> u16 {
+    let row: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+    let at = row
+        .find(text)
+        .unwrap_or_else(|| panic!("no {text:?} in {row:?}"));
+    u16::try_from(row[..at].chars().count()).unwrap()
+}
+
+fn screen(app: &App) -> Vec<String> {
+    rows(&render(app, 120, 40))
 }
 
 #[test]
-fn card_without_notes_shows_no_note_yet() {
-    let mut app = TuiFixture::new(Some("detail")).app();
+fn open_selects_todo_and_asks_for_the_markers() {
+    let mut app = TuiFixture::new(Some("work_example")).app();
     app.sel = Selection {
-        column: 0,
-        card: Some(w(4)),
+        column: 1,
+        card: Some(W12),
     };
-    press(&mut app, &["o"]);
-    let buf = render(&app, 80, 24);
+    assert_eq!(press(&mut app, &["o"]), [Effect::LoadLive]);
+    let d = state(&app);
+    assert_eq!(
+        (d.card, d.focus, d.todo, d.session),
+        (W12, Section::Todo, 0, 0)
+    );
+}
+
+#[test]
+fn the_top_row_shows_id_title_column_and_last_park() {
+    let rows = screen(&detail_on_w12());
+    assert!(
+        rows[0].starts_with(" W-12  migrate invoices to v13"),
+        "{}",
+        rows[0]
+    );
+    assert!(
+        rows[0].trim_end().ends_with("Doing · last park 39 min ago"),
+        "{}",
+        rows[0]
+    );
+}
+
+#[test]
+fn layout_puts_the_sidebar_left_the_note_top_right_and_the_section_below() {
+    let buf = render(&detail_on_w12(), 120, 40);
     let rows = rows(&buf);
-    assert!(rows.iter().any(|r| r == " no note yet"), "{rows:?}");
-    assert!(!rows.iter().any(|r| r.starts_with(" note ")), "{rows:?}");
-    assert_no_colour(&buf);
-    insta::assert_snapshot!("detail_no_note_80x24", rows.join("\n"));
-    let mode = app.mode.clone();
-    assert!(press(&mut app, &["j", "k"]).is_empty());
-    assert_eq!(app.mode, mode);
-}
-
-#[test]
-fn note_without_place_shows_where_none() {
-    let fx = TuiFixture::new(Some("detail"));
-    assert_eq!(where_row(&detail_at(&fx, 5, 2)), " Where: none");
-}
-
-#[test]
-fn note_with_cwd_only_shows_cwd() {
-    let fx = TuiFixture::new(Some("detail"));
-    let app = detail_at(&fx, 5, 1);
-    assert_eq!(where_row(&app), " Where: /w/latency");
-    let rows = rows(&render(&app, 80, 24));
-    assert_eq!(
-        rows[2..4],
-        [
-            " Doing:      two runs done",
-            "             third run pending"
-        ]
+    assert!(rows[1].starts_with("╭ Sections "), "{}", rows[1]);
+    assert!(
+        rows[1][..].contains("╭ Latest note  2/2 · 2026-10-08T11:12:40+03:00 · 39 min ago "),
+        "{}",
+        rows[1]
+    );
+    let note_x = col_of(&buf, 1, "╭ Latest note");
+    assert_eq!(note_x, 25, "the sidebar is 24 wide on a 120-column screen");
+    let todo = rows.iter().position(|r| r.contains("╭ Todo 0/0")).unwrap();
+    assert!(todo > 1);
+    assert!(
+        rows[2].contains("Doing      migration test passes on staging"),
+        "{}",
+        rows[2]
+    );
+    assert!(
+        rows[3].contains("Next       open the MR, ask the DBA for the v13 deploy list"),
+        "{}",
+        rows[3]
+    );
+    assert!(rows[4].contains("Watch out  nothing new"), "{}", rows[4]);
+    assert!(
+        rows[5].contains("/home/smilen/Work/ati.billing · pane w4V:p9 · session 55583127"),
+        "{}",
+        rows[5]
     );
 }
 
 #[test]
-fn bad_stamp_shows_heading_text_and_question_mark() {
-    let fx = TuiFixture::new(Some("detail"));
-    let app = detail_at(&fx, 6, 0);
-    assert_eq!(rows(&render(&app, 80, 24))[1], " note 1/1, someday, ? ago");
-    assert_eq!(where_row(&app), " Where: /w/odd (pane w4V:p5)");
+fn the_note_box_is_cyan_and_its_labels_yellow() {
+    let buf = render(&detail_on_w12(), 120, 40);
+    let x = col_of(&buf, 1, "╭ Latest note");
+    assert_eq!(buf[(x, 1)].fg, Color::Cyan);
+    let label = col_of(&buf, 2, "Doing");
+    assert_eq!(buf[(label, 2)].fg, Color::Yellow);
 }
 
 #[test]
-fn help_from_detail_returns_to_detail() {
-    let mut app = detail_on_w5();
-    press(&mut app, &["ctrl+d", "j"]);
-    let want = Mode::Detail {
-        card: w(5),
-        note: 1,
-        scroll: 10,
-    };
-    assert_eq!(app.mode, want);
-    assert!(press(&mut app, &["?"]).is_empty());
+fn sidebar_lists_lists_then_non_empty_headings_with_context_and_history_dim() {
+    let body = "## Goal\nship it\n\n## Acceptance\n\n## Context\nai notes\n\n## History\n\n- 2026-10-06T10:00:00+03:00 created in Todo";
+    let app = detail_of(&card_with(body));
+    let buf = render(&app, 120, 40);
     assert_eq!(
-        app.mode,
-        Mode::Help {
-            back: Box::new(want.clone())
-        }
+        names(&buf),
+        ["Todo", "Sessions", "Timeline", "Goal", "Context", "History"]
     );
-    assert!(press(&mut app, &["x"]).is_empty());
-    assert_eq!(app.mode, want);
+    let rows = rows(&buf);
+    let y = rows.iter().position(|r| r.contains("│ Context")).unwrap();
+    let x = col_of(&buf, u16::try_from(y).unwrap(), "Context");
+    assert_eq!(buf[(x, u16::try_from(y).unwrap())].fg, Color::DarkGray);
+    let y = rows.iter().position(|r| r.contains("│ Goal")).unwrap();
+    let x = col_of(&buf, u16::try_from(y).unwrap(), "Goal");
+    assert_ne!(buf[(x, u16::try_from(y).unwrap())].fg, Color::DarkGray);
 }
 
 #[test]
-fn reload_in_detail_keeps_shown_note() {
-    let fx = TuiFixture::new(Some("detail"));
-    let mut app = detail_at(&fx, 5, 1);
-    let mut f = std::fs::OpenOptions::new()
-        .append(true)
-        .open(fx.board_dir.join("W-5.md"))
-        .unwrap();
-    std::io::Write::write_all(
-        &mut f,
-        b"\n### 2026-10-08T11:50:00+03:00\n- Doing: d\n- Next: n\n- Watch out: w\n",
-    )
-    .unwrap();
-    assert!(update(&mut app, Input::Reloaded(fx.board())).is_empty());
-    assert!(matches!(app.mode, Mode::Detail { note: 1, .. }));
-    assert!(note_row(&app).starts_with(" note 2/4,"));
+fn counts_sit_at_the_right_of_the_list_rows() {
+    let body = "- [x] one\n- [ ] two\n- [ ] three";
+    let app = detail_of(&card_with(body));
+    let side = sidebar(&render(&app, 120, 40));
+    assert!(
+        side[0].starts_with("Todo") && side[0].ends_with("1/3"),
+        "{side:?}"
+    );
+    assert!(
+        side[1].starts_with("Sessions") && side[1].ends_with('0'),
+        "{side:?}"
+    );
+    assert!(
+        side[2].starts_with("Timeline") && side[2].ends_with('0'),
+        "{side:?}"
+    );
 }
 
 #[test]
-fn reload_with_card_gone_returns_to_board() {
-    let fx = TuiFixture::new(Some("detail"));
-    let detail = detail_at(&fx, 5, 1);
-    let mut help = detail.clone();
-    help.mode = Mode::Help {
-        back: Box::new(detail.mode.clone()),
+fn empty_lists_still_have_rows_and_say_so() {
+    let mut app = detail_of(&card_with("plain text"));
+    assert!(screen(&app).iter().any(|r| r.contains("no todo items")));
+    press(&mut app, &["tab"]);
+    assert!(screen(&app).iter().any(|r| r.contains("no sessions")));
+    press(&mut app, &["tab"]);
+    assert!(screen(&app).iter().any(|r| r.contains("no older notes")));
+}
+
+#[test]
+fn open_highlights_the_first_todo_item() {
+    let app = detail_of(&card_with("- [ ] first\n- [ ] second"));
+    let buf = render(&app, 120, 40);
+    let rows = rows(&buf);
+    let y = rows.iter().position(|r| r.contains("[ ] first")).unwrap();
+    let x = col_of(&buf, u16::try_from(y).unwrap(), "[ ] first");
+    let cell = &buf[(x, u16::try_from(y).unwrap())];
+    assert!(cell.modifier.contains(ratatui::style::Modifier::REVERSED));
+}
+
+#[test]
+fn tab_walks_the_rows_and_shift_tab_walks_back() {
+    let mut app = detail_on_w12();
+    press(&mut app, &["tab", "tab"]);
+    assert_eq!(state(&app).focus, Section::Timeline);
+    assert!(screen(&app).iter().any(|r| r.contains("╭ Timeline 1")));
+    press(&mut app, &["backtab"]);
+    assert_eq!(state(&app).focus, Section::Sessions);
+}
+
+#[test]
+fn tab_on_the_last_row_wraps_to_todo_and_shift_tab_on_todo_to_the_last() {
+    let mut app = detail_on_w12();
+    press(&mut app, &["backtab"]);
+    assert_eq!(
+        state(&app).focus,
+        Section::Part(1),
+        "Context, the last part"
+    );
+    press(&mut app, &["tab"]);
+    assert_eq!(state(&app).focus, Section::Todo);
+}
+
+#[test]
+fn a_part_shows_its_text_wrapped_to_the_box_and_the_note_stays() {
+    let long = "word ".repeat(40);
+    let mut app = detail_of(&card_with(&format!("## Goal\n{}", long.trim_end())));
+    let before: Vec<String> = screen(&app)[..3].to_vec();
+    press(&mut app, &["tab", "tab", "tab"]);
+    assert_eq!(state(&app).focus, Section::Part(0));
+    let rows = screen(&app);
+    assert_eq!(rows[..3], before[..]);
+    let words: Vec<&String> = rows.iter().filter(|r| r.contains("word word")).collect();
+    assert!(words.len() >= 2, "wrapped onto several rows: {rows:#?}");
+}
+
+#[test]
+fn j_scrolls_a_long_part_and_the_note_stays() {
+    let lines: Vec<String> = (1..=60).map(|i| format!("line {i:02}")).collect();
+    let mut app = detail_of(&card_with(&format!("## Context\n{}", lines.join("\n"))));
+    press(&mut app, &["backtab"]);
+    assert!(screen(&app).iter().any(|r| r.contains("line 01")));
+    press(&mut app, &["j", "j"]);
+    assert_eq!(state(&app).scroll, 2);
+    let rows = screen(&app);
+    assert!(
+        !rows.iter().any(|r| r.contains("line 01")) && rows.iter().any(|r| r.contains("line 03"))
+    );
+    assert!(rows[1].contains("╭ Latest note") || rows[2].contains("no note yet"));
+    press(&mut app, &["ctrl+d"]);
+    assert_eq!(state(&app).scroll, 12);
+}
+
+#[test]
+fn r_on_the_selected_older_note_resumes_that_note() {
+    let mut app = detail_on_w12();
+    press(&mut app, &["tab", "tab"]);
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::Resume(W12, Pick::Note(0))]
+    );
+}
+
+#[test]
+fn r_with_todo_selected_takes_the_card_sessions() {
+    let mut app = detail_on_w12();
+    assert_eq!(
+        press(&mut app, &["r"]),
+        [Effect::Resume(W12, Pick::Latest(Some(1)))]
+    );
+}
+
+#[test]
+fn y_with_todo_selected_copies_the_latest_note() {
+    let mut app = detail_on_w12();
+    let effects = press(&mut app, &["y"]);
+    let [Effect::Copy(text)] = &effects[..] else {
+        panic!("{effects:?}");
     };
-    std::fs::remove_file(fx.board_dir.join("W-5.md")).unwrap();
-    for mut app in [detail, help] {
-        update(&mut app, Input::Reloaded(fx.board()));
-        assert_eq!(app.mode, Mode::Board);
+    assert!(text.contains("migration test passes on staging"), "{text}");
+}
+
+#[test]
+fn the_note_title_ends_with_auto_and_live() {
+    let text = "---\ncolumn: Todo\n---\n# tidy notes\n\n## Timeline\n\n### 2026-10-08T11:00:00+03:00 auto\n- Doing: d\n- Next: n\n- Watch out: w\n<!-- where: cwd=/w pane=w4V:p9 session=55583127-a22a-49bc-a803-e777c377a595 -->\n";
+    let mut app = detail_of(text);
+    let live = vec![LiveSession {
+        session: LIVE.into(),
+        title: None,
+    }];
+    update(&mut app, Input::Live(Some(live)));
+    let rows = screen(&app);
+    assert!(
+        rows[1].contains("· 52 min ago · auto · live ╮") || rows[1].contains("· auto · live "),
+        "{}",
+        rows[1]
+    );
+}
+
+#[test]
+fn a_card_without_a_note_says_so_in_the_box_and_the_top_row() {
+    let app = detail_of(&card_with("text"));
+    let rows = screen(&app);
+    assert!(
+        rows[0].trim_end().ends_with("Todo · no note"),
+        "{}",
+        rows[0]
+    );
+    assert!(rows[2].contains("no note yet"), "{}", rows[2]);
+}
+
+#[test]
+fn z_does_nothing_and_help_lists_no_collapse() {
+    let mut app = detail_on_w12();
+    let before = app.mode.clone();
+    assert!(press(&mut app, &["z"]).is_empty());
+    assert_eq!(app.mode, before);
+    press(&mut app, &["?"]);
+    assert!(!screen(&app).iter().any(|r| r.contains("collapse")));
+}
+
+#[test]
+fn a_config_that_sets_collapse_warns_it_is_unknown() {
+    let (_, warnings) = KeyMap::build(&[("collapse".to_string(), vec!["z".to_string()])]);
+    assert_eq!(warnings, ["key config: collapse: unknown action"]);
+}
+
+#[test]
+fn on_80x24_the_sidebar_is_19_wide_and_every_box_shows() {
+    let buf = render(&detail_on_w12(), 80, 24);
+    assert_eq!(col_of(&buf, 1, "╭ Latest note"), 20);
+    let rows = rows(&buf);
+    assert!(rows[1].starts_with("╭ Sections"));
+    assert!(rows.iter().any(|r| r.contains("╭ Todo 0/0")));
+}
+
+#[test]
+fn a_todo_heading_gets_no_row_of_its_own() {
+    let app = detail_of(&card_with(
+        "## Goal\ng\n\n## Todo\n- [ ] run gate\n- [x] write spec",
+    ));
+    let buf = render(&app, 120, 40);
+    assert_eq!(names(&buf), ["Todo", "Sessions", "Timeline", "Goal"]);
+    let rows = rows(&buf);
+    assert!(rows.iter().any(|r| r.contains("[ ] run gate")));
+}
+
+#[test]
+fn text_above_the_first_heading_gets_a_body_row_after_timeline() {
+    let mut app = detail_of(&card_with("a loose line\n\n## Goal\ng"));
+    assert_eq!(
+        names(&render(&app, 120, 40)),
+        ["Todo", "Sessions", "Timeline", "Body", "Goal"]
+    );
+    press(&mut app, &["tab", "tab", "tab"]);
+    assert!(screen(&app).iter().any(|r| r.contains("a loose line")));
+}
+
+#[test]
+fn quit_returns_to_the_board() {
+    let mut app = detail_on_w12();
+    press(&mut app, &["q"]);
+    assert_eq!(app.mode, Mode::Board);
+}
+
+#[test]
+fn enter_outside_the_sessions_box_does_nothing() {
+    let mut app = detail_on_w12();
+    let before = app.mode.clone();
+    assert!(press(&mut app, &["enter"]).is_empty());
+    assert_eq!(app.mode, before);
+}
+
+#[test]
+fn reload_with_the_card_gone_returns_to_the_board() {
+    let fx = TuiFixture::new(Some("work_example"));
+    let mut app = fx.app();
+    app.mode = Mode::Detail(Detail::open(fx.board().card(W12).unwrap()));
+    fs::remove_file(fx.board_dir.join("W-12.md")).unwrap();
+    update(&mut app, Input::Reloaded(fx.board()));
+    assert_eq!(app.mode, Mode::Board);
+}
+
+#[test]
+fn reload_that_drops_the_selected_part_selects_todo() {
+    let fx = TuiFixture::new(Some("work_example"));
+    let mut app = fx.app();
+    app.mode = Mode::Detail(Detail::open(fx.board().card(W12).unwrap()));
+    press(&mut app, &["backtab"]);
+    assert_eq!(state(&app).focus, Section::Part(1));
+    let text = fs::read_to_string(fx.board_dir.join("W-12.md")).unwrap();
+    let text = text.replace(
+        "The DBA applies the procedure on staging; we hand over the SQL only.\n",
+        "",
+    );
+    fs::write(fx.board_dir.join("W-12.md"), text).unwrap();
+    update(&mut app, Input::Reloaded(fx.board()));
+    assert_eq!(state(&app).focus, Section::Todo);
+}
+
+#[test]
+fn detail_snapshots() {
+    for (w, h) in [(80, 24), (120, 40)] {
+        let text = rows(&render(&detail_on_w12(), w, h)).join("\n");
+        insta::assert_snapshot!(format!("detail_sidebar_w12_{w}x{h}"), text);
     }
 }

@@ -2,7 +2,26 @@
 source: tests/tui_pick.rs
 expression: text
 ---
- switch board
->work  ~/.local/share/brain-swap/work
- home  ~/.local/share/brain-swap/home
- personal  ~/.local/share/brain-swap/personal
+ work   ~/.local/share/brain-swap/work                                  3 cards
+╭ Todo 1 ────────────────╮ ╭ Doing 1 ───────────────╮ ╭ Done 1 ────────────────╮
+│ W-11 invoice PDF shows │ │ W-12 migrate invoices  │ │ W-9 bump rust-version  │
+│      the wrong VAT     │ │      to v13            │ │     to 1.89            │
+│   no note              │ │   39 min  open the MR… │ │   1 d  nothing left    │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│             ┌─────────────────────────────────────────────────┐              │
+│             │ switch board                                    │              │
+│             │>1. work  ~/.local/share/brain-swap/work         │              │
+│             │ 2. home  ~/.local/share/brain-swap/home         │              │
+│             │ 3. personal  ~/.local/share/brain-swap/personal │              │
+│             └─────────────────────────────────────────────────┘              │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+│                        │ │                        │ │                        │
+╰────────────────────────╯ ╰────────────────────────╯ ╰────────────────────────╯
+╭ Latest note  W-11 ───────────────────────────────────────────────────────────╮
+│ no note yet                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ o open  r resume  n new  e edit  d delete  t trash  b board  q quit     ? help

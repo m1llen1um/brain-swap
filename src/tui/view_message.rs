@@ -1,13 +1,18 @@
-//! Message and ConfigError: the text, one row per line, wrapped to the width.
+//! Message and ConfigError: the text, one row per line, wrapped to the box.
 
-use ratatui::Frame;
-use ratatui::layout::Rect;
-use ratatui::widgets::{Paragraph, Wrap};
+use ratatui::text::Line;
 
-pub fn draw(frame: &mut Frame, text: &str, area: Rect) {
-    let rows: Vec<String> = text.lines().map(|l| format!(" {l}")).collect();
-    frame.render_widget(
-        Paragraph::new(rows.join("\n")).wrap(Wrap { trim: false }),
-        area,
-    );
+use super::view_modal::{Modal, wrap};
+
+/// The rows of `text`, each wrapped to `width` columns.
+pub fn modal(text: &str, width: usize) -> Modal {
+    let lines = text
+        .lines()
+        .flat_map(|l| wrap(&format!(" {l}"), width))
+        .map(Line::from)
+        .collect();
+    Modal {
+        lines,
+        cursor: None,
+    }
 }

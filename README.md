@@ -4,12 +4,12 @@
 
 Three agents running. You return to one and reread the scrollback: what was I doing, what's next, what was the catch? That is slow, effortful System 2 in Daniel Kahneman's *Thinking, Fast and Slow*. Recognising your own note is fast System 1. brain-swap makes the swap: park three lines when you leave, read them first when you return.
 
-![brain-swap: create a card, park a note, switch agents, open the board, jump back, read the note](docs/demo/brain-swap.gif)
+![brain-swap: create a card, park a note, switch agents, open the board, preview and open the card, jump back, read the note](docs/demo/brain-swap.gif)
 
 - Boards are plain markdown folders you own (e.g. work, home, personal).
 - Vim-like keys, every binding configurable.
 - Optional Claude Code commands: `/bs-card`, `/bs-park`, `/bs-back`, `/bs-link`.
-- Optional herdr integration: open the board with a key, jump from a card to its pane.
+- Optional herdr integration: open the board with a key, jump from a card to its Claude Code session, or resume the session in a new pane when it has ended.
 
 Written in Rust, one binary that is both the board (run `brain-swap` with no arguments) and the CLI. Feature candidates are in [roadmap/](roadmap/README.md).
 
@@ -30,9 +30,16 @@ In a shell:
 - `brain-swap show W-1` prints the card and its latest note.
 - `brain-swap ls` lists the cards.
 - `brain-swap move W-1 Done` moves a card.
+- `brain-swap restore W-1 Doing` brings a deleted card back from the trash.
 - `brain-swap link W-1 --session <id>` links a session to a card.
 
-Board keys: `hjkl` move, `H` `L` move card, `o` open, `enter` jump, `n` new, `e` edit, `b` board, `?` help, `q` quit.
+Board keys: `hjkl` move, `H` `L` move card, `o` `enter` open, `r` jump to or resume the session (a numbered menu when the card has several), `n` new, `e` edit, `d` delete, `t` trash, `c` columns, `b` board, `v` preview pane, `z` fold column, `?` the keys of the view you are in, `q` quit. Resuming an ended session is off until `claude_resume = true` is set at the top of the config.
+
+Card detail keys: `tab` `shift+tab` next or previous section, `j` `k` move in it, `enter` go to the selected session, `m` move card, `space` tick todo, `a` add todo, `p` park, `P` promote note, `u` open URL, `y` `Y` copy note or ID, `r` resume, `e` edit, `d` delete, `q` back.
+
+Column editor keys: `j` `k` select, `a` add, `e` rename, `d` remove, `K` `J` move, `q` back. In the trash, `enter` restores the selected card.
+
+In a list menu (boards, columns, sessions, resume targets, URLs), `1` to `9` pick that row at once; the template menu uses the templates' letters.
 
 The full guide with examples is [docs/usage.md](docs/usage.md).
 
@@ -125,7 +132,7 @@ width = "90%"
 height = "90%"
 ```
 
-Outside herdr everything works except the jump from a card to its pane.
+Outside herdr everything works except jumping to or resuming a card's session.
 
 ## Upgrade
 

@@ -5,10 +5,12 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use brain_swap::core::board::load;
+use brain_swap::core::board_file::ColumnOp;
 use brain_swap::core::env::Env;
 use brain_swap::core::guess::{Candidate, GuessInput, Tier, best_guess};
 use brain_swap::core::model::{Board, CardId, SessionRef};
 use brain_swap::core::session::{read_reference, write_reference};
+use brain_swap::core::store::edit_columns;
 use common::env::core_env;
 use common::mem_board::{mem_board, mem_card, mem_note};
 
@@ -147,7 +149,7 @@ fn ts6_6_two_column_board_has_no_middle() {
 }
 
 #[test]
-fn ts6_6_extra_column_card_is_other() {
+fn a_stray_card_is_no_candidate() {
     let b = mem_board(
         TDD,
         vec![mem_card(
@@ -157,7 +159,7 @@ fn ts6_6_extra_column_card_is_other() {
             vec![mem_note("11:00", None, None)],
         )],
     );
-    assert_eq!(guess(&b), vec![("W-5".to_string(), Tier::Other)]);
+    assert_eq!(guess(&b), vec![]);
 }
 
 #[test]
@@ -492,6 +494,7 @@ fn linked_env(home: &Path) -> Env {
         pane: Some("w4V:p9".to_string()),
         cwd: None,
         set_at: env.now.clone(),
+        name: None,
     };
     write_reference(&env, "old", &r).unwrap();
     env
@@ -581,6 +584,7 @@ fn new_session_finds_previous_card_linked_here() {
         pane: Some("w4V:p11".to_string()),
         cwd: None,
         set_at: env.now.clone(),
+        name: None,
     };
     write_reference(&env, "old", &r).unwrap();
     assert_eq!(read_reference(&env, "new"), None);
@@ -588,4 +592,34 @@ fn new_session_finds_previous_card_linked_here() {
     assert_eq!(g[0].card.id.to_string(), "W-11");
     assert_eq!(g[0].tier.label(), Some("linked here"));
     assert_eq!(g[1].card.id.to_string(), "W-12");
+}
+
+#[test]
+fn a_renamed_column_ranks_its_cards_as_before() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = core_env(tmp.path(), "2026-10-08T11:52:00+03:00");
+    let dir = tmp.path().join("work");
+    std::fs::create_dir(&dir).unwrap();
+    // Hand-made cards without notes or `created:` rank by file mtime; W-1 is the newer one.
+    for (card, secs) in [("W-1", 2000), ("W-2", 1000), ("W-3", 3000)] {
+        let column = if card == "W-3" { "Todo" } else { "Doing" };
+        let path = dir.join(format!("{card}.md"));
+        std::fs::write(&path, format!("---\ncolumn: {column}\n---\n# {card}\n")).unwrap();
+        let at = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    }
+    let ranked = |env: &Env| guess(&load("work", &dir, env).unwrap());
+    let before = ranked(&env);
+    assert_eq!(before[0], ("W-1".to_string(), Tier::MiddleColumn));
+    let op = ColumnOp::Rename {
+        from: "Doing".into(),
+        to: "Active".into(),
+    };
+    edit_columns(&env, &load("work", &dir, &env).unwrap(), &op).unwrap();
+    assert_eq!(ranked(&env), before);
 }

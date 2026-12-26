@@ -49,7 +49,7 @@ fn note() -> NewNote {
         doing: "switched InvoiceRepository to v13, unit tests green".into(),
         next: "rerun the migration test against the staging copy".into(),
         watch_out: "v13 needs a 10 s timeout entry, the default is 2 s".into(),
-        cwd: "/home/smilen/Work/ati.billing".into(),
+        cwd: Some("/home/smilen/Work/ati.billing".into()),
         herdr: Some(HerdrPlace {
             pane: "w4V:p9".into(),
             tab: Some("w4V:t1".into()),

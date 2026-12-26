@@ -13,7 +13,9 @@ use brain_swap::core::env::Env;
 use brain_swap::core::error::{Error, Result};
 use brain_swap::core::failpoint::Failpoint;
 use brain_swap::core::model::{Board, CardId, NewNote};
-use brain_swap::core::store::{CreateRequest, Created, create, merge_edit, park, temp_path};
+use brain_swap::core::store::{
+    CreateRequest, Created, add_todo, create, merge_edit, park, temp_path, toggle_todo,
+};
 use brain_swap::core::template::{builtins, find};
 use brain_swap::core::time::parse_stamp;
 use common::env::core_env;
@@ -78,7 +80,7 @@ fn note(doing: &str) -> NewNote {
         doing: doing.into(),
         next: "rerun the migration test".into(),
         watch_out: String::new(),
-        cwd: "/home/smilen/Work/ati.billing".into(),
+        cwd: Some("/home/smilen/Work/ati.billing".into()),
         herdr: None,
         session: None,
     }
@@ -176,6 +178,32 @@ fn crash_during_edit_merge_keeps_file() {
         edited.as_bytes(),
     ));
     assert_eq!(fs::read(&p).unwrap(), f);
+    assert_parses(&env, &p, "W-12");
+    assert_board_sound(&env, &board, &USED);
+}
+
+#[test]
+fn crash_during_todo_writes_keeps_old_card() {
+    let (_tmp, env, board) = copy();
+    let p = path(&board, "W-12");
+    let text = fs::read_to_string(&p)
+        .unwrap()
+        .replace("## Acceptance\n", "## Acceptance\n- [ ] staging run\n");
+    fs::write(&p, &text).unwrap();
+    assert_io(toggle_todo(
+        &failing(&env, "toggle:after_tmp"),
+        &board,
+        id("W-12"),
+        0,
+        "staging run",
+    ));
+    assert_io(add_todo(
+        &failing(&env, "todo:after_tmp"),
+        &board,
+        id("W-12"),
+        "deploy",
+    ));
+    assert_eq!(fs::read_to_string(&p).unwrap(), text);
     assert_parses(&env, &p, "W-12");
     assert_board_sound(&env, &board, &USED);
 }

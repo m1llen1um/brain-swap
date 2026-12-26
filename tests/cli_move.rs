@@ -2,6 +2,7 @@
 
 mod common;
 
+use common::bytes::with_history;
 use common::cli::Sandbox;
 use std::collections::BTreeMap;
 use std::fs;
@@ -40,7 +41,7 @@ fn files(s: &Sandbox) -> BTreeMap<String, Vec<u8>> {
 }
 
 #[test]
-fn move_changes_only_column_line() {
+fn move_changes_column_line_and_records_only_the_move() {
     let s = sandbox();
     let before = files(&s);
     let out = run(&s, &["move", "W-12", "Done"], 0);
@@ -48,11 +49,9 @@ fn move_changes_only_column_line() {
     let mut after = files(&s);
     let old = text(&before["W-12.md"]);
     let new = text(&after.remove("W-12.md").unwrap());
-    let a: Vec<&str> = old.lines().collect();
-    let b: Vec<&str> = new.lines().collect();
-    assert_eq!(a.len(), b.len());
-    let diff: Vec<(&&str, &&str)> = a.iter().zip(&b).filter(|(x, y)| x != y).collect();
-    assert_eq!(diff, vec![(&"column: Doing", &"column: Done")]);
+    let moved = old.replacen("column: Doing\n", "column: Done\n", 1);
+    let line = "- 2026-10-08T08:52:00+00:00 moved Doing -> Done";
+    assert_eq!(new, with_history(&moved, &[line]));
     let mut before = before;
     before.remove("W-12.md");
     assert_eq!(before, after);

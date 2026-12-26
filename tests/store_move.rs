@@ -7,7 +7,7 @@ use brain_swap::core::card_file::{check_writable, set_column};
 use brain_swap::core::error::Error;
 use brain_swap::core::model::{Board, CardId};
 use brain_swap::core::store::{move_card, verify_move};
-use common::bytes::assert_only_lines_changed;
+use common::bytes::with_history;
 use common::env::core_env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -54,15 +54,52 @@ fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 #[test]
-fn move_changes_only_column_line() {
+fn move_changes_column_line_and_records_the_move() {
     let (tmp, dir) = copy();
     let path = dir.join("W-12.md");
-    let before = fs::read(&path).unwrap();
+    let before = fs::read_to_string(&path).unwrap();
     let b = board(tmp.path(), &dir);
     let m = move_card(&core_env(tmp.path(), NOW), &b, id("W-12"), "Done").unwrap();
     assert!(m.changed);
     assert_eq!(m.card.column, "Done");
-    assert_only_lines_changed(&before, &fs::read(&path).unwrap(), &["column: Done\n"]);
+    let moved = before.replacen("column: Doing\n", "column: Done\n", 1);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        with_history(&moved, &[&format!("- {NOW} moved Doing -> Done")])
+    );
+}
+
+#[test]
+fn second_move_is_recorded_after_the_first() {
+    let (tmp, dir) = copy();
+    let path = dir.join("W-12.md");
+    let before = fs::read_to_string(&path).unwrap();
+    let (env, b) = (core_env(tmp.path(), NOW), board(tmp.path(), &dir));
+    move_card(&env, &b, id("W-12"), "Done").unwrap();
+    move_card(&env, &b, id("W-12"), "Todo").unwrap();
+    let lines = [
+        format!("- {NOW} moved Doing -> Done"),
+        format!("- {NOW} moved Done -> Todo"),
+    ];
+    let moved = before.replacen("column: Doing\n", "column: Todo\n", 1);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        with_history(&moved, &[&lines[0], &lines[1]])
+    );
+}
+
+#[test]
+fn move_names_the_from_column_as_the_board_spells_it_or_as_written() {
+    let (tmp, dir) = copy();
+    let (env, b) = (core_env(tmp.path(), NOW), board(tmp.path(), &dir));
+    for (n, column, from) in [(20, "doing", "Doing"), (21, "Doign", "Doign")] {
+        let path = dir.join(format!("W-{n}.md"));
+        fs::write(&path, format!("---\ncolumn: {column}\n---\n# x\n")).unwrap();
+        move_card(&env, &b, id(&format!("W-{n}")), "Done").unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let line = format!("\n- {NOW} moved {from} -> Done\n");
+        assert!(text.ends_with(&line), "{text}");
+    }
 }
 
 #[test]
@@ -128,7 +165,9 @@ fn move_adds_frontmatter_to_card_without_one() {
     assert!(m.changed);
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
-        "---\ncolumn: Doing\n---\n# spike on caching\n"
+        format!(
+            "---\ncolumn: Doing\n---\n# spike on caching\n\n## History\n\n- {NOW} moved Todo -> Doing\n"
+        )
     );
 }
 

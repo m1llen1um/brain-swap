@@ -1,6 +1,6 @@
 [package]
 name = "brain-swap"      # bin brain-swap, lib brain_swap
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.89"    # std File::lock and try_lock
 description = "Keyboard-first terminal kanban with per-card switch notes for parked AI sessions"

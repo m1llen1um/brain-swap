@@ -6,7 +6,7 @@ disable-model-invocation: true
 allowed-tools: Bash(brain-swap:*)
 metadata:
   pack: brain-swap
-  version: 1.0.0
+  version: 1.1.0
 ---
 Create a brain-swap card for this task: $ARGUMENTS
 

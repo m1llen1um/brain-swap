@@ -5,6 +5,7 @@ use crate::core::env::Env;
 use crate::core::model::{HerdrPlace, Place};
 use serde_json::Value;
 use std::cell::Cell;
+use std::path::Path;
 use std::time::Duration;
 
 /// The timeout every herdr call asks for.
@@ -61,6 +62,25 @@ pub fn capture(env: &Env, _runner: &dyn Runner) -> Option<HerdrPlace> {
 
 /// The current pane's `agent_session.value`; `None` outside herdr or on any failure.
 pub fn pane_session(env: &Env, runner: &dyn Runner) -> Option<String> {
+    pane_info(env, runner)?.session
+}
+
+/// The current pane's `terminal_title_stripped`; `None` outside herdr, for an empty title or
+/// on any failure.
+pub fn pane_title(env: &Env, runner: &dyn Runner) -> Option<String> {
+    pane_info(env, runner)?.title
+}
+
+/// The session and title of one pane.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PaneInfo {
+    pub session: Option<String>,
+    pub title: Option<String>,
+}
+
+/// The current pane's session and title from one `pane get`; `None` outside herdr or on any
+/// failure.
+pub fn pane_info(env: &Env, runner: &dyn Runner) -> Option<PaneInfo> {
     let pane = env.herdr_pane_id.as_deref().filter(|p| !p.is_empty());
     let pane = pane.filter(|_| env.herdr_active())?;
     let RunOutcome::Exited {
@@ -72,7 +92,11 @@ pub fn pane_session(env: &Env, runner: &dyn Runner) -> Option<String> {
         return None;
     };
     let v: Value = serde_json::from_str(&stdout).ok()?;
-    Some(PaneJson::from_response(&v)?.session()?.to_string())
+    let p = PaneJson::from_response(&v)?;
+    Some(PaneInfo {
+        session: p.session().map(String::from),
+        title: p.title().map(String::from),
+    })
 }
 
 /// A tolerant reader over one herdr pane object; no serde-derived herdr types.
@@ -112,6 +136,13 @@ impl<'a> PaneJson<'a> {
         self.text("/agent_session/value")
     }
 
+    /// `terminal_title_stripped`, non-empty after trimming.
+    pub fn title(&self) -> Option<&str> {
+        self.text("/terminal_title_stripped")
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+    }
+
     /// The `LivePane.agent` rule.
     pub fn has_agent(&self) -> bool {
         let status = self.0.get("agent_status").and_then(Value::as_str);
@@ -135,8 +166,12 @@ pub fn list_panes(v: &Value) -> Vec<PaneJson<'_>> {
     all.into_iter().flatten().map(PaneJson::new).collect()
 }
 
-/// The moved search: the first listed pane running `session`; `Err` holds the status otherwise.
-fn find_session(session: &str, runner: &dyn Runner) -> Result<LivePane, PaneStatus> {
+/// Each listed pane with an ID of each workspace, in listed order, with its workspace, until
+/// `visit` returns true; `Err` holds the status of a failed call.
+fn walk_panes(
+    runner: &dyn Runner,
+    visit: &mut dyn FnMut(&PaneJson, &str) -> bool,
+) -> Result<(), PaneStatus> {
     let list = |args: &[&str]| match runner.run(args, CALL_TIMEOUT).outcome {
         RunOutcome::Exited {
             code: Some(0),
@@ -148,20 +183,54 @@ fn find_session(session: &str, runner: &dyn Runner) -> Result<LivePane, PaneStat
     };
     for ws in workspace_ids(&list(&["workspace", "list"])?) {
         let v = list(&["pane", "list", "--workspace", &ws])?;
-        let panes = list_panes(&v);
-        let found = panes
+        if list_panes(&v)
             .iter()
-            .find(|p| p.id().is_some() && p.session() == Some(session));
-        if let Some(p) = found {
-            return Ok(LivePane {
+            .any(|p| p.id().is_some() && visit(p, &ws))
+        {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// The moved search: the first listed pane running `session`; `Err` holds the status otherwise.
+fn find_session(session: &str, runner: &dyn Runner) -> Result<LivePane, PaneStatus> {
+    let mut found = None;
+    walk_panes(runner, &mut |p, ws| {
+        let hit = p.session() == Some(session);
+        if hit {
+            found = Some(LivePane {
                 pane: p.id().unwrap_or_default().into(),
                 tab: p.tab().unwrap_or_default().into(),
-                workspace: p.workspace().unwrap_or(&ws).into(),
+                workspace: p.workspace().unwrap_or(ws).into(),
                 agent: p.has_agent(),
             });
         }
-    }
-    Err(PaneStatus::Closed)
+        hit
+    })?;
+    found.ok_or(PaneStatus::Closed)
+}
+
+/// A session a listed pane reports, with that pane's title.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveSession {
+    pub session: String,
+    pub title: Option<String>,
+}
+
+/// The session every listed pane reports, as the moved search reads them, with the pane's
+/// title: a session is live when it is in the list. `None` when herdr does not answer.
+pub fn live_sessions(runner: &dyn Runner) -> Option<Vec<LiveSession>> {
+    let mut all = Vec::new();
+    walk_panes(runner, &mut |p, _| {
+        all.extend(p.session().map(|s| LiveSession {
+            session: s.to_string(),
+            title: p.title().map(String::from),
+        }));
+        false
+    })
+    .ok()?;
+    Some(all)
 }
 
 /// `error.code` of herdr's JSON stderr, else `None`.
@@ -239,6 +308,12 @@ pub fn locate(place: &Place, env: &Env, runner: &dyn Runner) -> PaneStatus {
     let Some(p) = PaneJson::from_response(&v) else {
         return PaneStatus::HerdrError("pane get: unreadable answer".into());
     };
+    // The pane runs another session than the note's, or none: search as for a moved pane.
+    if let Some(s) = &place.session
+        && p.session() != Some(s)
+    {
+        return find_session(s, runner).map_or_else(|e| e, PaneStatus::Moved);
+    }
     let or = |live: Option<&str>, stored: &Option<String>| {
         live.or(stored.as_deref()).unwrap_or_default().to_string()
     };
@@ -282,6 +357,89 @@ pub fn focus(p: &LivePane, runner: &dyn Runner) -> Result<Focused, FocusError> {
         return Ok(Focused::Tab);
     }
     Err(FocusError::Failed)
+}
+
+/// Where `start` opens its pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// A split to the right of the focused pane of the focused workspace.
+    Pane,
+    /// A new tab in the focused workspace.
+    Tab,
+    /// A new workspace.
+    Workspace,
+}
+
+/// One call of `start`: its answer (null when not JSON), else `<command>: <why>`.
+fn call(runner: &dyn Runner, args: &[&str]) -> Result<Value, String> {
+    let why = match runner.run(args, CALL_TIMEOUT).outcome {
+        RunOutcome::Exited {
+            code: Some(0),
+            stdout,
+            ..
+        } => return Ok(serde_json::from_str(&stdout).unwrap_or_default()),
+        RunOutcome::TimedOut => "not responding".into(),
+        RunOutcome::SpawnFailed(msg) => msg,
+        RunOutcome::Exited { stderr, .. } => error_code(&stderr)
+            .or_else(|| {
+                stderr
+                    .lines()
+                    .find(|l| !l.trim().is_empty())
+                    .map(Into::into)
+            })
+            .unwrap_or_else(|| "failed".into()),
+    };
+    Err(format!("{} {}: {why}", args[0], args[1]))
+}
+
+/// The ID of the focused workspace or pane in the answer to `workspace list` or `pane list`.
+fn focused(runner: &dyn Runner, args: &[&str]) -> Result<String, String> {
+    let kind = args[0];
+    let v = call(runner, args)?;
+    let list = v
+        .pointer(&format!("/result/{kind}s"))
+        .and_then(Value::as_array);
+    let mut all = list.into_iter().flatten().filter(|x| x["focused"] == true);
+    let id = all.find_map(|x| x[format!("{kind}_id")].as_str());
+    id.map(String::from)
+        .ok_or_else(|| format!("{kind} list: nothing focused"))
+}
+
+/// Opens a focused pane in `cwd` at `target` (a new workspace is labelled `label`) and runs
+/// `command` in it, within a budget of its own; a create is never retried. `Err` names the
+/// call that failed and why.
+pub fn start(
+    target: Target,
+    cwd: &Path,
+    label: &str,
+    command: &str,
+    runner: &dyn Runner,
+) -> Result<(), String> {
+    let runner = &Budget::new(runner, BUDGET);
+    let (ws, pane);
+    let (mut args, at) = match target {
+        Target::Pane => {
+            ws = focused(runner, &["workspace", "list"])?;
+            pane = focused(runner, &["pane", "list", "--workspace", &ws])?;
+            let split = vec!["pane", "split", &pane, "--direction", "right"];
+            (split, "/result/pane/pane_id")
+        }
+        Target::Tab => {
+            ws = focused(runner, &["workspace", "list"])?;
+            let tab = vec!["tab", "create", "--workspace", &ws];
+            (tab, "/result/root_pane/pane_id")
+        }
+        Target::Workspace => {
+            let new = vec!["workspace", "create", "--label", label];
+            (new, "/result/root_pane/pane_id")
+        }
+    };
+    let cwd = cwd.to_string_lossy();
+    args.extend(["--cwd", &cwd, "--focus"]);
+    let answer = call(runner, &args)?;
+    let new = answer.pointer(at).and_then(Value::as_str);
+    let new = new.ok_or_else(|| format!("{} {}: unreadable answer", args[0], args[1]))?;
+    call(runner, &["pane", "run", new, command]).map(|_| ())
 }
 
 /// The key binding with `command` as a TOML basic string.

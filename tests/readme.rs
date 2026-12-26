@@ -5,6 +5,7 @@ mod common;
 
 use brain_swap::cli::args::Cli;
 use clap::Parser;
+use clap::error::ErrorKind;
 use common::cli::Sandbox;
 use common::skill_md::{SESSION_A, commands, shell_words, substitute};
 
@@ -129,8 +130,23 @@ fn ts12_2_usage_guide_commands_parse() {
     let cmds = commands(&usage());
     assert!(!cmds.is_empty());
     for c in cmds {
-        Cli::try_parse_from(shell_words(&substitute(&c, SESSION_A)))
-            .unwrap_or_else(|e| panic!("{c}: {e}"));
+        // `--version` parses to clap's version display, which is how clap reports it.
+        match Cli::try_parse_from(shell_words(&substitute(&c, SESSION_A))) {
+            Err(e) if e.kind() != ErrorKind::DisplayVersion => panic!("{c}: {e}"),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn usage_guide_tells_how_to_update_a_config_that_binds_jump() {
+    let guide = usage();
+    for word in [
+        "key config: jump: unknown action",
+        "replace `jump = \"enter\"` with `resume = \"r\"`",
+        "`open = [\"o\", \"enter\"]`",
+    ] {
+        assert!(guide.contains(word), "usage guide lacks {word}");
     }
 }
 

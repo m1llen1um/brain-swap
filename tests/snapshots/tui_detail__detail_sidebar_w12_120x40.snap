@@ -1,0 +1,43 @@
+---
+source: tests/tui_detail.rs
+expression: text
+---
+ W-12  migrate invoices to v13                                                             Doing · last park 39 min ago
+╭ Sections ────────────╮ ╭ Latest note  2/2 · 2026-10-08T11:12:40+03:00 · 39 min ago ──────────────────────────────────╮
+│ Todo             0/0 │ │ Doing      migration test passes on staging                                                 │
+│ Sessions           0 │ │ Next       open the MR, ask the DBA for the v13 deploy list                                 │
+│ Timeline           1 │ │ Watch out  nothing new                                                                      │
+│ Goal                 │ ╰───────────────────────────── /home/smilen/Work/ati.billing · pane w4V:p9 · session 55583127 ╯
+│ Context              │ ╭ Todo 0/0 ───────────────────────────────────────────────────────────────────────────────────╮
+│                      │ │ no todo items                                                                               │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+│                      │ │                                                                                             │
+╰──────────────────────╯ ╰─────────────────────────────────────────────────────────────────────────────────────────────╯
+ r resume  p park  tab section  space toggle  a add  e edit  m move  d delete  q back  k up  j down  o open      ? help

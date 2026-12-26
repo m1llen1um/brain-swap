@@ -39,6 +39,7 @@ pub fn mem_card(id: &str, column: &str, created: Option<&str>, notes: Vec<Note>)
         template: None,
         created: created.map(stamp),
         body: String::new(),
+        history: String::new(),
         notes,
         writable: true,
         mtime: None,

@@ -6,7 +6,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use brain_swap::core::board::{Column, find_card, load};
+use brain_swap::core::board::{find_card, load};
 use brain_swap::core::error::Error;
 use brain_swap::core::model::{Board, Card, CardId};
 use brain_swap::core::time::parse_stamp;
@@ -239,43 +239,32 @@ fn custom_last_column_is_done() {
 }
 
 #[test]
-fn unknown_column_is_extra_and_open() {
+fn a_card_whose_column_is_not_on_the_board_is_a_stray_in_no_column() {
     let (tmp, dir) = copy();
     fs::write(dir.join("W-13.md"), card("Doign", None, &[])).unwrap();
     let b = load_at(tmp.path(), &dir);
-    let cols = b.column_list();
-    assert_eq!(
-        cols.last(),
-        Some(&Column {
-            name: "Doign (unknown)".to_string(),
-            unknown: true
-        })
-    );
-    assert_eq!(order(&b, cols.len() - 1), ["W-13"]);
-    assert!(b.is_open(get(&b, "W-13")));
-    assert!(
-        b.warnings
-            .contains(&"W-13: unknown column 'Doign'".to_string()),
-        "{:?}",
-        b.warnings
-    );
+    assert_eq!(b.meta.columns, ["Todo", "Doing", "Done"]);
+    let strays: Vec<CardId> = b.strays().iter().map(|c| c.id).collect();
+    assert_eq!(strays, [id("W-13")]);
+    assert_eq!(get(&b, "W-13").column, "Doign");
+    assert!(!b.is_open(get(&b, "W-13")));
+    for i in 0..3 {
+        assert!(!order(&b, i).contains(&"W-13".to_string()), "{i}");
+    }
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
 }
 
 #[test]
-fn ts4_7_extra_columns_in_order_of_first_appearance() {
+fn strays_come_in_card_number_order() {
     let files = [
         ("W-5.md", card("Alpha", None, &[])),
         ("W-3.md", card("Zeta", None, &[])),
+        ("W-4.md", card("doing", None, &[])),
     ];
     let (tmp, dir) = board("Todo, Doing, Done", &files);
     let b = load_at(tmp.path(), &dir);
-    let extra: Vec<_> = b
-        .column_list()
-        .into_iter()
-        .filter(|c| c.unknown)
-        .map(|c| c.name)
-        .collect();
-    assert_eq!(extra, ["Zeta (unknown)", "Alpha (unknown)"]);
+    let strays: Vec<CardId> = b.strays().iter().map(|c| c.id).collect();
+    assert_eq!(strays, [id("W-3"), id("W-5")]);
 }
 
 #[test]
@@ -285,7 +274,7 @@ fn ts4_7_column_matches_ignoring_case() {
     let b = load_at(tmp.path(), &dir);
     assert_eq!(order(&b, 1), ["W-1"]);
     assert_eq!(get(&b, "W-1").column, "Doing");
-    assert_eq!(b.column_list().len(), 3);
+    assert!(b.strays().is_empty());
 }
 
 #[test]
@@ -475,11 +464,11 @@ fn ts6_2_unknown_column_lists_columns() {
 }
 
 #[test]
-fn ts4_7_extra_column_is_not_a_move_target() {
+fn ts4_7_stray_column_is_not_a_move_target() {
     let (tmp, dir) = copy();
     fs::write(dir.join("W-13.md"), card("Doign", None, &[])).unwrap();
     let b = load_at(tmp.path(), &dir);
-    assert!(b.column_list().iter().any(|c| c.name == "Doign (unknown)"));
+    assert_eq!(b.strays().len(), 1);
     assert!(matches!(b.column("Doign"), Err(Error::NotFound(_))));
 }
 
@@ -530,21 +519,12 @@ fn next_card_skips_past_hand_made_card() {
 }
 
 #[test]
-fn misspelt_column_shows_as_unknown_extra_column() {
+fn misspelt_column_makes_a_stray_without_a_warning() {
     let (tmp, dir) = copy_of(AS7);
     let b = load_at(tmp.path(), &dir);
-    let cols = b.column_list();
-    let at = cols
-        .iter()
-        .position(|c| c.name == "Doign (unknown)" && c.unknown)
-        .expect("Doign (unknown)");
-    assert_eq!(order(&b, at), ["W-13"]);
-    assert!(
-        b.warnings
-            .contains(&"W-13: unknown column 'Doign'".to_string()),
-        "{:?}",
-        b.warnings
-    );
+    let strays: Vec<CardId> = b.strays().iter().map(|c| c.id).collect();
+    assert_eq!(strays, [id("W-13")]);
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
 }
 
 #[test]

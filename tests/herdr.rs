@@ -1,14 +1,17 @@
 //! `capture` builds the herdr place from `HERDR_*` and runs no herdr command.
 //! `pane_session` reads the current pane's agent session in at most one call.
-//! `locate` turns a note's place into a `PaneStatus`.
+//! `locate` turns a note's place into a `PaneStatus`; a live pane running another session than
+//! the note's counts as moved.
 //! `locate` and its callers share a 3 second budget, each call asking for `min(2 s, rest)`.
 //! `focus` uses `agent focus` for an agent pane, else `workspace focus` then `tab focus`.
+//! `start` opens a focused pane, tab or workspace and runs a command in it, on its own budget.
+//! `live_sessions` lists the session of every pane, as the moved search reads them.
 
 mod common;
 
 use brain_swap::adapters::herdr::{
-    BUDGET, Budget, CALL_TIMEOUT, FocusError, Focused, LivePane, PaneStatus, capture, focus,
-    list_panes, locate, pane_session, workspace_ids,
+    BUDGET, Budget, CALL_TIMEOUT, FocusError, Focused, LivePane, LiveSession, PaneStatus, Target,
+    capture, focus, list_panes, live_sessions, locate, pane_session, start, workspace_ids,
 };
 use brain_swap::adapters::runner::{Answer, FakeRunner, RunOutcome, Runner};
 use brain_swap::core::env::Env;
@@ -415,6 +418,38 @@ fn no_pane_with_the_session_is_closed() {
 }
 
 #[test]
+fn live_sessions_lists_the_session_of_every_pane_of_every_workspace() {
+    let fake = moved();
+    assert_eq!(
+        live_sessions(&fake),
+        Some(vec![
+            LiveSession {
+                session: "9b1e04d2-5c1f-4b0e-8a57-0d3c2f6e1a90".to_string(),
+                title: None,
+            },
+            LiveSession {
+                session: "55583127-a22a-49bc-a803-e777c377a595".to_string(),
+                title: None,
+            },
+        ])
+    );
+    assert_eq!(fake.calls(), FOUR[1..]);
+}
+
+#[test]
+fn live_sessions_is_none_when_herdr_does_not_answer() {
+    for (call, answer) in [
+        ("workspace list", Answer::Hang),
+        ("workspace list", Answer::fail(1, "x")),
+        ("pane list --workspace w7Q", Answer::Hang),
+        ("workspace list", Answer::SpawnFailed("no herdr".into())),
+    ] {
+        let fake = moved().on(call, answer.clone());
+        assert_eq!(live_sessions(&fake), None, "{call} {answer:?}");
+    }
+}
+
+#[test]
 fn ts9_3_hang_in_workspace_list_is_not_responding() {
     let fake = moved().on("workspace list", Answer::Hang);
     assert_eq!(search(&fake), PaneStatus::NotResponding);
@@ -467,6 +502,249 @@ fn ts9_3_moved_pane_without_workspace_key_takes_listed_workspace() {
         other => panic!("expected Moved, got {other:?}"),
     }
     assert_eq!(fake.calls(), FOUR);
+}
+
+/// The moved answers, but `w4V:p9` is live and runs `pane` instead.
+fn replaced(pane: &str) -> FakeRunner {
+    moved().on("pane get w4V:p9", Answer::ok(pane))
+}
+
+#[test]
+fn live_pane_running_another_session_gives_the_pane_with_the_note_session() {
+    let other = agent_with(|p| {
+        p["agent_session"]["value"] = "9b1e04d2-5c1f-4b0e-8a57-0d3c2f6e1a90".into();
+    });
+    let fake = replaced(&other);
+    match search(&fake) {
+        PaneStatus::Moved(p) => assert_eq!(p.pane, "w7Q:p2"),
+        other => panic!("expected Moved, got {other:?}"),
+    }
+    assert_eq!(fake.calls(), FOUR);
+}
+
+#[test]
+fn live_pane_running_another_session_and_no_pane_with_the_note_session_is_closed() {
+    let other = agent_with(|p| {
+        p["agent_session"]["value"] = "9b1e04d2-5c1f-4b0e-8a57-0d3c2f6e1a90".into();
+    });
+    let fake = replaced(&other).on(
+        "pane list --workspace w7Q",
+        Answer::ok(r#"{"result":{"panes":[]}}"#),
+    );
+    assert_eq!(search(&fake), PaneStatus::Closed);
+    assert_eq!(fake.calls(), FOUR);
+}
+
+#[test]
+fn live_pane_without_agent_session_counts_as_another_session() {
+    for edit in [
+        |p: &mut serde_json::Map<String, serde_json::Value>| {
+            p.remove("agent_session");
+        },
+        |p: &mut serde_json::Map<String, serde_json::Value>| {
+            p["agent_session"]["value"] = "".into();
+        },
+    ] {
+        let fake = replaced(&agent_with(edit));
+        assert!(matches!(search(&fake), PaneStatus::Moved(_)));
+        assert_eq!(fake.calls(), FOUR);
+    }
+}
+
+#[test]
+fn note_without_session_trusts_the_live_pane_whatever_it_runs() {
+    let other = agent_with(|p| {
+        p["agent_session"]["value"] = "9b1e04d2-5c1f-4b0e-8a57-0d3c2f6e1a90".into();
+    });
+    let fake = FakeRunner::new().on("pane get w4V:p9", Answer::ok(&other));
+    let place = Place {
+        session: None,
+        ..w12_place()
+    };
+    assert!(matches!(
+        locate(&place, &in_herdr(), &fake),
+        PaneStatus::Live(_)
+    ));
+    assert_eq!(fake.calls(), ["pane get w4V:p9"]);
+}
+
+#[test]
+fn search_after_a_mismatch_shares_the_locate_budget() {
+    let other = agent_with(|p| {
+        p.remove("agent_session");
+    });
+    let fake = replaced(&other)
+        .on("pane get w4V:p9", Answer::ok(&other).taking(ms(1500)))
+        .on("workspace list", Answer::Hang);
+    assert_eq!(search(&fake), PaneStatus::NotResponding);
+    assert_eq!(fake.timeouts(), [ms(2000), ms(1500)]);
+}
+
+const WS_FOCUSED: &str = include_str!("fixtures/herdr/workspace_list_focused.json");
+const PANES_FOCUSED: &str = include_str!("fixtures/herdr/pane_list_focused.json");
+const SPLIT: &str = include_str!("fixtures/herdr/pane_split.json");
+const TAB_CREATED: &str = include_str!("fixtures/herdr/tab_created.json");
+const WS_CREATED: &str = include_str!("fixtures/herdr/workspace_created.json");
+const RESUME: &str = "claude --resume 55583127-a22a-49bc-a803-e777c377a595";
+const SPLIT_CALL: &str = "pane split w7E:p2 --direction right --cwd /work/w4 --focus";
+
+/// The answers of the create flow in the focused workspace `w7E`, whose focused pane is `w7E:p2`.
+fn creating() -> FakeRunner {
+    FakeRunner::new()
+        .on("workspace list", Answer::ok(WS_FOCUSED))
+        .on("pane list --workspace w7E", Answer::ok(PANES_FOCUSED))
+        .on(SPLIT_CALL, Answer::ok(SPLIT))
+        .on(
+            "tab create --workspace w7E --cwd /work/w4 --focus",
+            Answer::ok(TAB_CREATED),
+        )
+        .on(
+            "workspace create --label W-12 --cwd /work/w4 --focus",
+            Answer::ok(WS_CREATED),
+        )
+        .on(&format!("pane run w7P:p3 {RESUME}"), Answer::ok(""))
+        .on(&format!("pane run w7P:p2 {RESUME}"), Answer::ok(""))
+        .on(&format!("pane run w7P:p1 {RESUME}"), Answer::ok(""))
+}
+
+fn start_in(target: Target, fake: &dyn Runner) -> Result<(), String> {
+    start(
+        target,
+        std::path::Path::new("/work/w4"),
+        "W-12",
+        RESUME,
+        fake,
+    )
+}
+
+#[test]
+fn new_pane_splits_the_focused_pane_of_the_focused_workspace_and_runs_there() {
+    let fake = creating();
+    assert_eq!(start_in(Target::Pane, &fake), Ok(()));
+    assert_eq!(
+        fake.calls(),
+        [
+            "workspace list",
+            "pane list --workspace w7E",
+            SPLIT_CALL,
+            &format!("pane run w7P:p3 {RESUME}"),
+        ]
+    );
+}
+
+#[test]
+fn new_tab_opens_in_the_focused_workspace_and_runs_in_its_pane() {
+    let fake = creating();
+    assert_eq!(start_in(Target::Tab, &fake), Ok(()));
+    assert_eq!(
+        fake.calls(),
+        [
+            "workspace list",
+            "tab create --workspace w7E --cwd /work/w4 --focus",
+            &format!("pane run w7P:p2 {RESUME}"),
+        ]
+    );
+}
+
+#[test]
+fn new_workspace_is_labelled_with_the_card_id_and_runs_in_its_pane() {
+    let fake = creating();
+    assert_eq!(start_in(Target::Workspace, &fake), Ok(()));
+    assert_eq!(
+        fake.calls(),
+        [
+            "workspace create --label W-12 --cwd /work/w4 --focus",
+            &format!("pane run w7P:p1 {RESUME}"),
+        ]
+    );
+}
+
+#[test]
+fn run_command_is_one_argument() {
+    struct Argv(std::cell::RefCell<Vec<Vec<String>>>, FakeRunner);
+    impl Runner for Argv {
+        fn run(&self, args: &[&str], t: Duration) -> brain_swap::adapters::runner::RunResult {
+            self.0
+                .borrow_mut()
+                .push(args.iter().map(|a| a.to_string()).collect());
+            self.1.run(args, t)
+        }
+    }
+    let argv = Argv(Default::default(), creating());
+    start_in(Target::Workspace, &argv).unwrap();
+    assert_eq!(argv.0.borrow()[1], ["pane", "run", "w7P:p1", RESUME]);
+}
+
+#[test]
+fn failed_create_is_not_retried_and_runs_nothing() {
+    let err = r#"{"error":{"code":"pane_not_found","message":"pane w7E:p2 not found"}}"#;
+    let fake = creating().on(SPLIT_CALL, Answer::fail(1, err));
+    assert_eq!(
+        start_in(Target::Pane, &fake),
+        Err("pane split: pane_not_found".into())
+    );
+    assert_eq!(fake.calls().last().unwrap(), SPLIT_CALL);
+    assert_eq!(fake.calls().len(), 3);
+}
+
+#[test]
+fn failed_run_is_an_error() {
+    let fake = creating().on(
+        &format!("pane run w7P:p1 {RESUME}"),
+        Answer::fail(1, "no such pane\n"),
+    );
+    assert_eq!(
+        start_in(Target::Workspace, &fake),
+        Err("pane run: no such pane".into())
+    );
+}
+
+#[test]
+fn no_focused_pane_creates_nothing() {
+    let none = PANES_FOCUSED.replace("\"focused\":true", "\"focused\":false");
+    let fake = creating().on("pane list --workspace w7E", Answer::ok(&none));
+    assert_eq!(
+        start_in(Target::Pane, &fake),
+        Err("pane list: nothing focused".into())
+    );
+    assert_eq!(fake.calls().len(), 2);
+}
+
+#[test]
+fn no_focused_workspace_creates_nothing() {
+    let none = WS_FOCUSED.replace("\"focused\":true", "\"focused\":false");
+    let fake = creating().on("workspace list", Answer::ok(&none));
+    assert_eq!(
+        start_in(Target::Tab, &fake),
+        Err("workspace list: nothing focused".into())
+    );
+    assert_eq!(fake.calls(), ["workspace list"]);
+}
+
+#[test]
+fn unreadable_create_answer_runs_nothing() {
+    let fake = creating().on(SPLIT_CALL, Answer::ok("not json"));
+    assert_eq!(
+        start_in(Target::Pane, &fake),
+        Err("pane split: unreadable answer".into())
+    );
+    assert_eq!(fake.calls().len(), 3);
+}
+
+#[test]
+fn create_flow_runs_within_its_own_budget() {
+    let fake = creating()
+        .on("workspace list", Answer::ok(WS_FOCUSED).taking(ms(1200)))
+        .on(
+            "pane list --workspace w7E",
+            Answer::ok(PANES_FOCUSED).taking(ms(1200)),
+        )
+        .on(SPLIT_CALL, Answer::Hang);
+    assert_eq!(
+        start_in(Target::Pane, &fake),
+        Err("pane split: not responding".into())
+    );
+    assert_eq!(fake.timeouts(), [ms(2000), ms(1800), ms(600)]);
 }
 
 fn ms(n: u64) -> Duration {

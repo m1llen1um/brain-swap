@@ -6,7 +6,7 @@ disable-model-invocation: true
 allowed-tools: Bash(brain-swap:*)
 metadata:
   pack: brain-swap
-  version: 1.0.0
+  version: 1.1.0
 ---
 Card state for this session:
 !`brain-swap context --session "${CLAUDE_SESSION_ID}"`

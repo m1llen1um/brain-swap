@@ -31,11 +31,15 @@ pub mod tui {
     pub mod editor;
     pub mod runtime;
     pub mod view_board;
+    pub mod view_columns;
     pub mod view_detail;
     pub mod view_frame;
     pub mod view_help;
     pub mod view_message;
+    pub mod view_modal;
     pub mod view_pick;
+    pub mod view_sessions;
+    pub mod view_trash;
 
     /// What `Runtime::new` starts from.
     pub struct Prepared {
@@ -98,8 +102,14 @@ pub mod tui {
             t.key = t.key.filter(|&c| kept.contains(&(t.name.clone(), c)));
         }
         let mut app = app::App::new(board, keys, env.now.clone(), env.home.clone());
+        app.mode = app::stray_menus(&app.board);
         app.templates = templates.iter().map(|t| (t.name.clone(), t.key)).collect();
         app.boards = config.boards.clone();
+        app.hint_line = config.hint_line;
+        let state = runtime::read_state(env);
+        app.preview = state.preview;
+        app.folds = state.folded;
+        app.sel = app::initial_selection_folded(&app.board, &app.folded());
         app.warnings = loaded
             .warnings
             .into_iter()
@@ -159,6 +169,8 @@ pub mod tui {
             clock: Box::new(SystemClock { tz: env.tz.clone() }),
             launcher: Box::new(editor::ProcessLauncher),
             runner: Box::new(crate::adapters::runner::ProcessRunner::new(&env)),
+            opener: Box::new(crate::adapters::runner::ProcessOpener::default()),
+            clipboard: Box::new(crate::adapters::runner::ProcessClipboard::default()),
         };
         Runtime::new(env, prepared, terminal, parts).run()
     }

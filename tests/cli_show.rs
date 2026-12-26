@@ -2,7 +2,9 @@
 
 mod common;
 
+use common::bytes::with_history;
 use common::cli::Sandbox;
+use std::fs;
 use std::process::Output;
 
 fn text(b: &[u8]) -> String {
@@ -39,6 +41,27 @@ fn ts6_3_show_prints_block_from_card_line() {
          Where: <sandbox>/ati.billing (pane w4V:p9)\n"
     );
     insta::assert_snapshot!(out);
+}
+
+#[test]
+fn show_output_is_the_same_with_history() {
+    let s = sandbox();
+    let runs = [
+        &["show", "W-12"][..],
+        &["show", "--all", "W-12"],
+        &["--json", "show", "W-12"],
+    ];
+    let out = |a: &[&str]| text(&run(&s, a, 0).stdout);
+    let without: Vec<String> = runs.iter().map(|a| out(a)).collect();
+    let path = s.root().join("boards/work/W-12.md");
+    let lines = ["- 2026-10-08T10:02:11+03:00 created in Todo"];
+    fs::write(
+        &path,
+        with_history(&fs::read_to_string(&path).unwrap(), &lines),
+    )
+    .unwrap();
+    let with: Vec<String> = runs.iter().map(|a| out(a)).collect();
+    assert_eq!(with, without);
 }
 
 #[test]

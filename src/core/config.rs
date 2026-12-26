@@ -11,6 +11,10 @@ pub struct Config {
     pub path: PathBuf,
     pub default_board: String,
     pub editor: String,
+    /// `r` resumes a dead session in herdr.
+    pub claude_resume: bool,
+    /// Each view shows its key hint row.
+    pub hint_line: bool,
     pub boards: Vec<(String, PathBuf)>,
     pub keys: Vec<(String, Vec<String>)>,
 }
@@ -64,13 +68,19 @@ pub fn parse(text: &str, path: &Path, home: &Path) -> Result<(Config, Vec<String
             .map(String::from)
             .ok_or_else(|| expected(k, "string"))
     };
+    let bool_of = |k: &Spanned<DeString>, v: &Spanned<DeValue>| {
+        v.get_ref().as_bool().ok_or_else(|| expected(k, "boolean"))
+    };
     let mut warnings = Vec::new();
     let (mut default_board, mut editor) = (None, String::new());
+    let (mut claude_resume, mut hint_line) = (false, true);
     let (mut boards, mut keys, mut boards_at) = (Vec::new(), Vec::new(), 0);
     for (k, v) in &doc {
         match k.get_ref().as_ref() {
             "default_board" => default_board = Some((k.span().start, str_of(k, v)?)),
             "editor" => editor = str_of(k, v)?,
+            "claude_resume" => claude_resume = bool_of(k, v)?,
+            "hint_line" => hint_line = bool_of(k, v)?,
             "boards" => {
                 boards_at = k.span().start;
                 for (n, p) in v.get_ref().as_table().ok_or_else(|| expected(k, "table"))? {
@@ -133,6 +143,8 @@ pub fn parse(text: &str, path: &Path, home: &Path) -> Result<(Config, Vec<String
         path: path.to_path_buf(),
         default_board,
         editor,
+        claude_resume,
+        hint_line,
         boards,
         keys,
     };
@@ -159,6 +171,8 @@ pub fn default_text(env: &Env) -> String {
     format!(
         r#"default_board = "work"   # must be in [boards]
 editor = ""              # empty: $VISUAL, $EDITOR, vi; arguments allowed ("code --wait")
+claude_resume = false    # true: r resumes an ended Claude Code session in herdr
+hint_line = true         # false: hides the key hint row at the bottom of each view
 
 [boards]                 # name = folder; names match [a-z][a-z0-9_-]*
 work = "{}"
@@ -172,11 +186,28 @@ left = ["h", "left"]
 right = ["l", "right"]
 move_left = "H"
 move_right = "L"
-open = "o"
-jump = "enter"
+open = ["o", "enter"]
+resume = "r"
 new = "n"
 edit = "e"
 switch_board = "b"
+delete = "d"
+trash = "t"
+columns = "c"
+preview = "v"
+fold = "z"
+column_up = "K"
+column_down = "J"
+add = "a"
+move = "m"
+toggle = "space"
+park = "p"
+promote = "P"
+open_url = "u"
+copy_note = "y"
+copy_id = "Y"
+next_section = "tab"
+prev_section = "backtab"
 scroll_down = "ctrl+d"
 scroll_up = "ctrl+u"
 help = "?"

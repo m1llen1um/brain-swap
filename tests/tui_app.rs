@@ -5,7 +5,8 @@ mod common;
 use brain_swap::core::keys::{Action, Key, KeyContext, KeyMap, KeyPress};
 use brain_swap::core::model::CardId;
 use brain_swap::tui::app::{
-    Effect, Input, Mode, Selection, context, initial_selection, key_press, update,
+    Detail, Effect, Input, MenuPurpose, Mode, ParkForm, Section, Selection, context,
+    initial_selection, key_press, update,
 };
 use common::tui::{TuiFixture, key, press, write_card};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -80,7 +81,7 @@ fn empty_board_focuses_first_column() {
 }
 
 #[test]
-fn card_in_extra_column_can_be_selected_first() {
+fn a_stray_card_is_never_selected_first() {
     let fx = TuiFixture::new(None);
     write_card(&fx.board_dir, "W-1", "Todo", &at("09:00:00"), &[]);
     write_card(
@@ -91,8 +92,7 @@ fn card_in_extra_column_can_be_selected_first() {
         &[(&at("11:00:00"), "n")],
     );
     let app = fx.app();
-    assert_eq!(app.sel, sel(3, Some(2)));
-    assert_eq!(app.board.column_list()[3].name, "Doign (unknown)");
+    assert_eq!(app.sel, sel(0, Some(1)));
 }
 
 #[test]
@@ -210,12 +210,53 @@ fn ts5_2_mode_maps_to_key_context() {
     let cases = [
         (Mode::Board, Some(KeyContext::Board)),
         (
-            Mode::Detail {
+            Mode::Detail(Detail {
                 card,
-                note: 0,
+                focus: Section::Todo,
                 scroll: 0,
-            },
+                todo: 0,
+                note: 0,
+                session: 0,
+                sessions: Vec::new(),
+            }),
             Some(KeyContext::Detail),
+        ),
+        (
+            Mode::TodoInput {
+                card,
+                buf: String::new(),
+                back: back(),
+            },
+            Some(KeyContext::TitleInput),
+        ),
+        (
+            Mode::ParkForm {
+                form: Box::new(ParkForm {
+                    card,
+                    parts: Default::default(),
+                    field: 0,
+                    from: Default::default(),
+                }),
+                back: back(),
+            },
+            Some(KeyContext::ParkForm),
+        ),
+        (
+            Mode::UrlPick {
+                card,
+                urls: vec!["https://example.com".into()],
+                sel: 0,
+                back: back(),
+            },
+            Some(KeyContext::Picker),
+        ),
+        (
+            Mode::ColumnMenu {
+                purpose: MenuPurpose::Move(card),
+                sel: 0,
+                back: back(),
+            },
+            Some(KeyContext::Picker),
         ),
         (Mode::TemplatePick { sel: 0 }, Some(KeyContext::Picker)),
         (Mode::BoardPick { sel: 0 }, Some(KeyContext::Picker)),
@@ -225,6 +266,19 @@ fn ts5_2_mode_maps_to_key_context() {
                 buf: String::new(),
             },
             Some(KeyContext::TitleInput),
+        ),
+        (Mode::Trash { sel: 0 }, Some(KeyContext::Trash)),
+        (
+            Mode::DeleteConfirm { card, back: back() },
+            Some(KeyContext::Picker),
+        ),
+        (
+            Mode::ColumnMenu {
+                purpose: MenuPurpose::Restore(card),
+                sel: 0,
+                back: back(),
+            },
+            Some(KeyContext::Picker),
         ),
         (Mode::Help { back: back() }, None),
         (
@@ -244,7 +298,10 @@ fn ts5_2_mode_maps_to_key_context() {
 #[test]
 fn ts5_3_backtab_binding_matches_shift_backtab_event() {
     let mut app = work_example();
-    let (keys, warnings) = KeyMap::build(&[("quit".to_string(), vec!["backtab".to_string()])]);
+    let (keys, warnings) = KeyMap::build(&[
+        ("quit".to_string(), vec!["backtab".to_string()]),
+        ("prev_section".to_string(), vec!["ctrl+b".to_string()]),
+    ]);
     assert_eq!(warnings, Vec::<String>::new());
     app.keys = keys;
     let ev = KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT);

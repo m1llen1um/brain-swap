@@ -9,7 +9,9 @@ use brain_swap::core::time::parse_stamp;
 use brain_swap::tui::app::{App, Effect, Input, Mode};
 use brain_swap::tui::runtime::{Clock, Runtime};
 use brain_swap::tui::{TuiStart, prepare};
-use common::tui::{TuiFixture, assert_no_colour, key, press, render, rows, write_card};
+use common::tui::{
+    TuiFixture, assert_box_no_colour, key, modal, modal_area, press, render, rows, write_card,
+};
 use jiff::tz::TimeZone;
 use ratatui::backend::TestBackend;
 use ratatui::style::Modifier;
@@ -94,9 +96,8 @@ fn ts5_2_cancel_in_template_pick_returns_to_board() {
 fn user_template_hotkey_works() {
     let mut app = spike("key: s\n");
     press(&mut app, &["n"]);
-    let frame = rows(&render(&app, 80, 24));
-    let listed: Vec<&String> = frame[..23].iter().filter(|r| !r.is_empty()).collect();
-    assert_eq!(listed.last().unwrap().as_str(), " s  Spike", "{frame:?}");
+    let frame = modal(&render(&app, 80, 24));
+    assert_eq!(frame.last().unwrap().as_str(), " s  Spike", "{frame:?}");
     press(&mut app, &["s"]);
     assert_eq!(app.mode, title_input("Spike"));
 }
@@ -137,9 +138,10 @@ fn template_pick_snapshots() {
     press(&mut app, &["n"]);
     for (w, h) in [(80, 24), (120, 40)] {
         let buf = render(&app, w, h);
-        assert_no_colour(&buf);
-        assert!(buf[(0, 1)].modifier.contains(Modifier::REVERSED));
-        assert!(!buf[(0, 2)].modifier.contains(Modifier::REVERSED));
+        assert_box_no_colour(&buf);
+        let a = modal_area(&buf).unwrap();
+        assert!(buf[(a.x, a.y + 1)].modifier.contains(Modifier::REVERSED));
+        assert!(!buf[(a.x, a.y + 2)].modifier.contains(Modifier::REVERSED));
         insta::assert_snapshot!(format!("template_pick_{w}x{h}"), rows(&buf).join("\n"));
     }
 }
@@ -196,10 +198,10 @@ fn reload_lines(fx: &TuiFixture) -> usize {
 fn switch_board_lists_configured_boards() {
     let app = board_picker();
     assert_eq!(app.mode, Mode::BoardPick { sel: 0 });
-    let frame = rows(&render(&app, 80, 24));
+    let frame = modal(&render(&app, 80, 24));
     let names: Vec<&str> = frame[1..4]
         .iter()
-        .map(|r| r[1..].split_whitespace().next().unwrap_or(""))
+        .map(|r| r[1..].split_whitespace().nth(1).unwrap_or(""))
         .collect();
     assert_eq!(names, ["work", "home", "personal"], "{frame:?}");
 }
@@ -299,9 +301,10 @@ fn board_pick_snapshots() {
     let root = fx.home.parent().unwrap().display().to_string();
     for (w, h) in [(80, 24), (120, 40)] {
         let buf = render(&app, w, h);
-        assert_no_colour(&buf);
-        assert!(buf[(0, 1)].modifier.contains(Modifier::REVERSED));
-        assert!(!buf[(0, 2)].modifier.contains(Modifier::REVERSED));
+        assert_box_no_colour(&buf);
+        let a = modal_area(&buf).unwrap();
+        assert!(buf[(a.x, a.y + 1)].modifier.contains(Modifier::REVERSED));
+        assert!(!buf[(a.x, a.y + 2)].modifier.contains(Modifier::REVERSED));
         let text = rows(&buf).join("\n").replace(&root, "<root>");
         insta::assert_snapshot!(format!("board_pick_{w}x{h}"), text);
     }
@@ -414,25 +417,12 @@ fn ts5_2_ctrl_and_alt_keys_are_not_inserted() {
 }
 
 #[test]
-fn create_from_extra_column_uses_first_column() {
-    let mut app = TuiFixture::new(Some("hand_edit")).app();
-    app.sel.column = app
-        .board
-        .column_list()
-        .iter()
-        .position(|c| c.name == "Doign (unknown)")
-        .unwrap();
-    let effects = press(&mut app, &["n", "f", "x", "enter"]);
-    assert_eq!(effects, [create("x", "Todo")]);
-}
-
-#[test]
 fn title_input_snapshots() {
     let mut app = titled("fix login");
     app.sel.column = 0;
     for (w, h) in [(80, 24), (120, 40)] {
         let buf = render(&app, w, h);
-        assert_no_colour(&buf);
+        assert_box_no_colour(&buf);
         insta::assert_snapshot!(format!("title_input_{w}x{h}"), rows(&buf).join("\n"));
     }
 }
@@ -472,9 +462,22 @@ fn created_card_appears_selected_in_focused_column() {
 }
 
 #[test]
+fn tui_created_card_records_created_in_focused_column() {
+    let fx = TuiFixture::new(Some("work_example"));
+    let (mut rt, _, _) = fx.runtime(80, 24);
+    dispatch_keys(&mut rt, &["l"]);
+    create_through_keys(&mut rt, "x");
+    let text = fs::read_to_string(fx.board_dir.join("W-13.md")).unwrap();
+    let tail = "\n## History\n\n- 2026-10-08T11:52:00+03:00 created in Doing\n\n## Timeline\n";
+    assert!(text.ends_with(tail), "{text}");
+}
+
+#[test]
 fn tui_creation_skips_past_hand_made_card() {
     let fx = TuiFixture::new(Some("hand_edit"));
     let (mut rt, _, _) = fx.runtime(80, 24);
+    // W-13's column is not on the board: skip its menu.
+    dispatch_keys(&mut rt, &["esc"]);
     create_through_keys(&mut rt, "x");
     assert!(fx.board_dir.join("W-21.md").exists());
     assert_eq!(rt.app().sel.card.map(|c| c.number), Some(21));

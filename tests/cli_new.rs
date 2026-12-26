@@ -211,6 +211,25 @@ fn new_template_and_column_flags() {
 }
 
 #[test]
+fn new_records_created_in_the_column_it_lands_in() {
+    let s = sandbox();
+    run(&s, &["new", "x"], 0);
+    run(&s, &["new", "--column", "doing", "y"], 0);
+    let history = |n: &str| {
+        let card = fs::read_to_string(work(&s).join(n)).unwrap();
+        card.split_once("## History\n").unwrap().1.to_string()
+    };
+    assert_eq!(
+        history("W-1.md"),
+        "\n- 2026-10-08T08:52:00+00:00 created in Todo\n\n## Timeline\n"
+    );
+    assert_eq!(
+        history("W-2.md"),
+        "\n- 2026-10-08T08:52:00+00:00 created in Doing\n\n## Timeline\n"
+    );
+}
+
+#[test]
 fn ts6_2_names_match_ignoring_case() {
     let s = sandbox();
     let args = [
@@ -248,6 +267,9 @@ fn run_in(s: &Sandbox, args: &[&str], stdin: &str, code: i32) -> Output {
 }
 
 const BODY: &str = "# migrate invoices\n\n## Goal\nswitch reads\n";
+
+/// The history and timeline a card made by `new` in Todo ends with.
+const TAIL: &str = "## History\n\n- 2026-10-08T08:52:00+00:00 created in Todo\n\n## Timeline\n";
 
 #[test]
 fn new_body_from_stdin_replaces_skeleton() {
@@ -289,7 +311,7 @@ fn ts6_3_new_body_title_is_first_nonblank_line() {
     assert_eq!(text(&out.stdout), "created W-1: t (Todo, work)\n");
     let card = fs::read_to_string(work(&s).join("W-1.md")).unwrap();
     assert!(
-        card.ends_with("---\n# t\n\nrest\n\n## Timeline\n"),
+        card.ends_with(&format!("---\n# t\n\nrest\n\n{TAIL}")),
         "{card}"
     );
 }
@@ -326,7 +348,7 @@ fn ts6_3_new_body_empty_stdin_keeps_positional_title() {
     let s = sandbox();
     run_in(&s, &["new", "--body", "-", "x"], "", 0);
     let card = fs::read_to_string(work(&s).join("W-1.md")).unwrap();
-    assert!(card.ends_with("---\n# x\n\n## Timeline\n"), "{card}");
+    assert!(card.ends_with(&format!("---\n# x\n\n{TAIL}")), "{card}");
     assert!(!card.contains("## Goal"), "{card}");
 }
 

@@ -1,6 +1,6 @@
-//! `board.md` reader.
+//! `board.md`: reader, writers and the column rules.
 
-use crate::core::error::Result;
+use crate::core::error::{Error, Result};
 use crate::core::frontmatter::{FmRead, read};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,10 +79,109 @@ pub fn parse(board_name: &str, bytes: Option<&[u8]>) -> BoardFile {
 
 /// `existing` with `next: <n>`: created, prepended or spliced.
 pub fn set_next(existing: Option<&[u8]>, n: u32) -> Result<Vec<u8>> {
+    set(existing, "next", &n.to_string())
+}
+
+/// `existing` with `columns:` listing `columns`: created, prepended or spliced.
+pub fn set_columns(existing: Option<&[u8]>, columns: &[String]) -> Result<Vec<u8>> {
+    set(existing, "columns", &columns.join(", "))
+}
+
+fn set(existing: Option<&[u8]>, key: &str, value: &str) -> Result<Vec<u8>> {
     match existing {
-        None => Ok(format!("---\nnext: {n}\n---\n").into_bytes()),
-        Some(b) => crate::core::frontmatter::set(b, "next", &n.to_string()),
+        None => Ok(format!("---\n{key}: {value}\n---\n").into_bytes()),
+        Some(b) => crate::core::frontmatter::set(b, key, value),
     }
+}
+
+/// A change to a board's columns; columns are named as `move` names them, ignoring case.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ColumnOp {
+    /// A new middle column `name` right after `after`.
+    Add {
+        after: String,
+        name: String,
+    },
+    /// Middle column `name` one place up (towards the first column) or down.
+    Move {
+        name: String,
+        up: bool,
+    },
+    Rename {
+        from: String,
+        to: String,
+    },
+    Remove {
+        name: String,
+    },
+}
+
+/// `columns` after `op`, or why not: the first and last columns stay in place, at least 3
+/// remain, and a name is trimmed, not empty, without a comma and unique ignoring case.
+/// Whether a removed column has cards is the caller's check.
+pub fn apply(columns: &[String], op: &ColumnOp) -> Result<Vec<String>> {
+    let refuse = |why: &str| Error::InvalidInput(why.to_string());
+    let find = |name: &str| {
+        let lower = name.to_lowercase();
+        columns
+            .iter()
+            .position(|c| c.to_lowercase() == lower)
+            .ok_or_else(|| Error::NotFound(format!("unknown column '{name}'")))
+    };
+    // A new or renamed name; `own` is the renamed column, which may change its case.
+    let check = |name: &str, own: Option<usize>| {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(refuse("column name is empty"));
+        }
+        if name.contains(',') {
+            return Err(refuse("column name has a comma"));
+        }
+        let lower = name.to_lowercase();
+        match columns
+            .iter()
+            .enumerate()
+            .find(|&(i, c)| Some(i) != own && c.to_lowercase() == lower)
+        {
+            Some((_, c)) => Err(refuse(&format!("column {c} already exists"))),
+            None => Ok(name.to_string()),
+        }
+    };
+    let last = columns.len().saturating_sub(1);
+    let middle = |i: usize| 0 < i && i < last;
+    let mut out = columns.to_vec();
+    match op {
+        ColumnOp::Add { after, name } => {
+            let i = find(after)?;
+            if i == last {
+                return Err(refuse("the first and last columns stay in place"));
+            }
+            out.insert(i + 1, check(name, None)?);
+        }
+        ColumnOp::Move { name, up } => {
+            let i = find(name)?;
+            let j = if *up { i.saturating_sub(1) } else { i + 1 };
+            if !middle(i) || !middle(j) {
+                return Err(refuse("the first and last columns stay in place"));
+            }
+            out.swap(i, j);
+        }
+        ColumnOp::Rename { from, to } => {
+            let i = find(from)?;
+            out[i] = check(to, Some(i))?;
+        }
+        ColumnOp::Remove { name } => {
+            let i = find(name)?;
+            if !middle(i) {
+                return Err(refuse("the first and last columns cannot be removed"));
+            }
+            if columns.len() <= 3 {
+                return Err(refuse("a board keeps at least 3 columns"));
+            }
+            out.remove(i);
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -201,6 +300,37 @@ mod tests {
         let b = p("---\nnext: x\n---\n");
         assert_eq!(b.next, None);
         assert_eq!(b.warnings, ["board.md: invalid next 'x'"]);
+    }
+
+    #[test]
+    fn boards_of_one_or_two_columns_refuse_what_they_cannot_do() {
+        let cols = |v: &[&str]| v.iter().map(|c| c.to_string()).collect::<Vec<_>>();
+        let op = |name: &str, f: fn(String) -> ColumnOp| f(name.to_string());
+        let one = cols(&["Todo"]);
+        for o in [
+            op("Todo", |n| ColumnOp::Move { name: n, up: true }),
+            op("Todo", |n| ColumnOp::Move { name: n, up: false }),
+            op("Todo", |n| ColumnOp::Remove { name: n }),
+            op("Todo", |after| ColumnOp::Add {
+                after,
+                name: "New".into(),
+            }),
+        ] {
+            assert!(
+                matches!(apply(&one, &o), Err(Error::InvalidInput(_))),
+                "{o:?}"
+            );
+        }
+        let two = cols(&["Todo", "Done"]);
+        let add = ColumnOp::Add {
+            after: "todo".into(),
+            name: "Doing".into(),
+        };
+        assert_eq!(apply(&two, &add).unwrap(), ["Todo", "Doing", "Done"]);
+        let remove = ColumnOp::Remove {
+            name: "Done".into(),
+        };
+        assert!(apply(&two, &remove).is_err());
     }
 
     #[test]

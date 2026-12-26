@@ -88,3 +88,16 @@ fn help_documents_exit_codes() {
     }
     insta::assert_snapshot!(s.redact(&stdout));
 }
+
+#[test]
+fn version_flag_prints_the_name_and_version_and_exits_0() {
+    let s = sandbox();
+    let want = format!("brain-swap {}\n", env!("CARGO_PKG_VERSION"));
+    for flag in ["--version", "-V"] {
+        s.cmd(&[flag])
+            .assert()
+            .code(0)
+            .stdout(want.clone())
+            .stderr("");
+    }
+}

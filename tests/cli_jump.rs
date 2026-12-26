@@ -68,12 +68,22 @@ fn jump_focuses_the_agent_pane() {
 fn jump_without_agent_focuses_the_tab() {
     let s = sandbox("live-shell");
     assert_eq!(
-        jump(&s, &["jump", "W-12"]),
-        "jumped to W-12 (tab w4V:t1; pane not focusable)\n"
+        jump(&s, &["jump", "W-14", "--note", "1"]),
+        "jumped to W-14 (tab w4V:t2; pane not focusable)\n"
     );
     assert_eq!(
         log(&s),
-        ["pane get w4V:p9", "workspace focus w4V", "tab focus w4V:t1"]
+        ["pane get w4V:p3", "workspace focus w4V", "tab focus w4V:t2"]
+    );
+}
+
+#[test]
+fn jump_follows_the_session_when_its_pane_runs_another() {
+    let s = sandbox("session-replaced");
+    assert_eq!(jump(&s, &["jump", "W-12"]), "pane moved: now w7Q:p2\n");
+    assert_eq!(
+        log(&s).last().map(String::as_str),
+        Some("agent focus w7Q:p2")
     );
 }
 
@@ -89,9 +99,14 @@ fn jump_to_a_moved_pane_reports_its_new_id() {
 
 #[test]
 fn ts6_7_jump_json_names_what_was_focused() {
-    for scenario in ["live-agent", "live-shell", "moved"] {
+    for (scenario, note) in [("live-agent", "2"), ("live-shell", "1"), ("moved", "2")] {
         let s = sandbox(scenario);
-        let out = jump(&s, &["--json", "jump", "W-12"]);
+        let card = if scenario == "live-shell" {
+            "W-14"
+        } else {
+            "W-12"
+        };
+        let out = jump(&s, &["--json", "jump", card, "--note", note]);
         insta::assert_snapshot!(scenario, out);
     }
 }
